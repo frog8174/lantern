@@ -7,7 +7,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 
-FROM python:3.12-slim-trixie
+FROM python:3.15-slim-trixie
 WORKDIR /app
 # 裝上系統套件的修補版；執行時用 .venv，系統 pip 用不到，拿掉
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
