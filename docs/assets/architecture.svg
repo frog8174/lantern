@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 270" role="img" aria-label="Lantern 系統架構與三層模型設定路由">
+  <style>
+    :root {
+      --desk: #E9E7E2; --panel: #F4F3EF; --leaf: #ECEAE4; --sheet: #FFFFFF;
+      --ink: #23211E; --ink-2: #5E594F; --ink-3: #8A857B;
+      --rule: #D3D0C8; --rule-strong: #B9B5AC;
+      --lamp: #A06E14; --lamp-fill: rgba(232,184,92,0.35);
+      --method: #56704F; --result: #4F6479;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --desk: #1C1B19; --panel: #24221F; --leaf: #2E2B27; --sheet: #F3F0EA;
+        --ink: #E6E0D4; --ink-2: #A9A193; --ink-3: #7D766A;
+        --rule: #3A3732; --rule-strong: #4A463F;
+        --lamp: #E8B85C; --lamp-fill: rgba(232,184,92,0.28);
+      }
+    }
+    .t-head { font-family: Georgia, "Noto Serif TC", serif; fill: var(--ink); }
+    .t-tool { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; fill: var(--ink); }
+    .t-muted { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; fill: var(--ink-2); }
+    .t-code { font-family: ui-monospace, Consolas, monospace; fill: var(--ink-2); }
+  </style>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1.5 L8.5 5 L2 8.5 z" fill="var(--ink-2)"/>
+    </marker>
+    <marker id="arrLamp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1.5 L8.5 5 L2 8.5 z" fill="var(--lamp)"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="918" height="268" rx="10" fill="var(--desk)" stroke="var(--rule)"/>
+
+  <!-- 欄 1：瀏覽器前端 -->
+  <rect x="20" y="20" width="236" height="230" rx="8" fill="var(--panel)" stroke="var(--rule)"/>
+  <text x="36" y="46" class="t-head" font-size="16" font-weight="600">瀏覽器前端</text>
+  <text x="36" y="64" class="t-muted" font-size="11.5">純 JS 免打包（frontend/）</text>
+
+  <rect x="34" y="78" width="208" height="36" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="44" y="94" class="t-tool" font-size="11.5" font-weight="600">PDF.js 三層渲染</text>
+  <text x="44" y="108" class="t-muted" font-size="10.5">Canvas ＋ TextLayer ＋ 螢光筆</text>
+
+  <rect x="34" y="122" width="208" height="36" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="44" y="138" class="t-tool" font-size="11.5" font-weight="600">雙語對照與筆記工作區</text>
+  <text x="44" y="152" class="t-muted" font-size="10.5">框選問圖　Markdown　主題 Wiki</text>
+
+  <rect x="34" y="166" width="208" height="36" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="44" y="182" class="t-tool" font-size="11.5" font-weight="600">設定（BYOK）與管理後台</text>
+  <text x="44" y="196" class="t-muted" font-size="10.5">自訂金鑰　用量統計　診斷</text>
+
+  <text x="36" y="228" class="t-code" font-size="10.5">HTTP / SSE 串流</text>
+
+  <!-- 連線 1 -> 2 -->
+  <line x1="256" y1="135" x2="294" y2="135" stroke="var(--ink-2)" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- 欄 2：FastAPI 核心 + 三層動態設定 -->
+  <rect x="298" y="20" width="320" height="230" rx="8" fill="var(--panel)" stroke="var(--rule)"/>
+  <text x="314" y="46" class="t-head" font-size="16" font-weight="600">FastAPI 單體核心</text>
+  <text x="314" y="64" class="t-muted" font-size="11.5">單一容器映像　SQLite (WAL) ＋ PDF 儲存</text>
+
+  <!-- 琥珀框標示：三層動態路由 -->
+  <rect x="312" y="78" width="292" height="72" rx="6" fill="var(--leaf)" stroke="var(--lamp)" stroke-width="1.4"/>
+  <text x="324" y="96" class="t-tool" font-size="11.5" font-weight="700">三層動態模型路由（Fernet 加密儲存）</text>
+  <text x="324" y="114" class="t-muted" font-size="11">1. 個人 BYOK 設定　→　2. 後台系統設定　→　3. .env 預設</text>
+  <text x="324" y="132" class="t-muted" font-size="10.5">主力 / 輕量分流　Loop 分桶快取　400 參數退讓</text>
+
+  <rect x="312" y="158" width="142" height="44" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="322" y="176" class="t-tool" font-size="11" font-weight="600">認證與安全守門</text>
+  <text x="322" y="191" class="t-muted" font-size="10">local / password / oidc</text>
+
+  <rect x="462" y="158" width="142" height="44" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="472" y="176" class="t-tool" font-size="11" font-weight="600">PDF 解析與混合檢索</text>
+  <text x="472" y="191" class="t-muted" font-size="10">PyMuPDF　BM25 / 向量</text>
+
+  <text x="314" y="228" class="t-code" font-size="10.5">/data/app.db ＋ /data/.secret_key ＋ SSRF 防護</text>
+
+  <!-- 連線 2 -> 3 -->
+  <line x1="618" y1="114" x2="656" y2="114" stroke="var(--lamp)" stroke-width="1.6" marker-end="url(#arrLamp)"/>
+  <line x1="618" y1="180" x2="656" y2="180" stroke="var(--ink-2)" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- 欄 3：模型與外部服務 -->
+  <rect x="660" y="20" width="240" height="230" rx="8" fill="var(--panel)" stroke="var(--rule)"/>
+  <text x="676" y="46" class="t-head" font-size="16" font-weight="600">模型與檢索後端</text>
+  <text x="676" y="64" class="t-muted" font-size="11.5">僅文字／視覺為必要，其餘自動降級</text>
+
+  <rect x="674" y="78" width="212" height="52" rx="6" fill="var(--leaf)" stroke="var(--rule-strong)"/>
+  <text x="684" y="96" class="t-tool" font-size="11.5" font-weight="600">文字 / 視覺 / OCR 模型</text>
+  <text x="684" y="111" class="t-muted" font-size="10">OpenAI、Claude、Gemini、OpenRouter</text>
+  <text x="684" y="123" class="t-muted" font-size="10">DeepSeek、本機 Ollama / vLLM</text>
+
+  <rect x="674" y="138" width="212" height="34" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="684" y="153" class="t-tool" font-size="11">Embedding ＋ Reranker（選配）</text>
+  <text x="684" y="166" class="t-muted" font-size="10">未設時自動改用 BM25 關鍵字檢索</text>
+
+  <rect x="674" y="180" width="212" height="34" rx="6" fill="var(--leaf)" stroke="var(--rule)"/>
+  <text x="684" y="195" class="t-tool" font-size="11">LaBSE 句向量對齊（選配）</text>
+  <text x="684" y="208" class="t-muted" font-size="10">未設時選字對齊改由 LLM 處理</text>
+
+  <text x="676" y="232" class="t-muted" font-size="10">Semantic Scholar（書目與相關論文推薦）</text>
+</svg>

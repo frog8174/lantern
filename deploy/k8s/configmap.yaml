@@ -1,0 +1,30 @@
+# 非機密設定。機密（client secret、session secret、模型 API key）放 Secret lantern-secrets，見 docs/deploy.md
+# 啟動後大部分模型與站點策略也可以在管理後台 Console 熱修改（不需重啟 Pod）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lantern-config
+data:
+  APP_VERSION: "0.4.0"
+  # 登入模式（local / password / oidc / dev）；團隊部署預設推薦 password（首次開啟網頁建立管理員）
+  AUTH_MODE: password
+  ALLOW_USER_KEYS: "true"
+  ALLOW_SIGNUP: "false"
+  ALLOW_PRIVATE_URLS: "false"
+  PUBLIC_BASE_URL: https://lantern.example.com
+  SESSION_MAX_AGE: "28800"
+  # 若改用 OIDC / Keycloak，取消下方註解並填入站點資訊：
+  # AUTH_MODE: oidc
+  # OIDC_ISSUER: https://sso.example.com/realms/lantern
+  # OIDC_CLIENT_ID: lantern
+  # OIDC_LABEL: 以 SSO 登入
+  # ADMIN_USERS: admin@example.com
+  # 選填：語意檢索（bge-m3 / reranker）與逐句對齊（LaBSE）；留空即改用 BM25 與 LLM 對齊，亦可於 Console 設定
+  # ALIGN_EMBED_URL: http://labse.lantern-services.svc.cluster.local:8000/v1
+  # ALIGN_EMBED_MODEL: labse
+  # EMBED_BASE_URL: http://bge-m3.lantern-services.svc.cluster.local:8000/v1
+  # EMBED_MODEL: bge-m3
+  # RERANK_BASE_URL: http://bge-reranker.lantern-services.svc.cluster.local:8000/v1
+  # RERANK_MODEL: bge-reranker
+  TARGET_LANG: 繁體中文（台灣用語）
+  SEMANTIC_SCHOLAR_LOOKUP: "true"

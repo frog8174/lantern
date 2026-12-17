@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>/* Master UI：欄位在觸控螢幕維持 14px，iOS 聚焦時不自動放大（仍可雙指縮放）https://ui.master.co/guide/installation#set-the-viewport */if (CSS.supports("-webkit-touch-callout", "none")) { const m = document.querySelector('meta[name="viewport"]'); if (m) m.content += ", maximum-scale=1"; }</script>
+<title>Lantern 論文閱讀器</title>
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<script>/* 畫面出來前就套用手動選的主題，避免先閃一下深色 */try { const t = localStorage.getItem("lantern.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 標題 Source Serif 4 + Noto Serif TC、內文 LXGW WenKai TC、工具 Noto Sans TC、登入頁大字 Cormorant Garamond（docs/design.md） -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@400;600;700&family=LXGW+WenKai+TC:wght@400;700&family=Source+Serif+4:wght@400;600&family=Cormorant+Garamond:wght@500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="vendor/master-ui.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 圖示：@master/icons 1.0.7（MIT）光學尺寸（16/20, soft），由 scripts/vendor_master_icons.py 產生 -->
+<svg id="iconSprite" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-explain" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><circle cx="8.75" cy="8.75" r="5.75"/><path d="M12.8159 12.8159L17.5 17.5"/></g></symbol>
+  <symbol id="i-pen" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M7.1263 9.5404L13.7071 2.9596A0.65 0.65 0 0 1 14.6263 2.9596L17.0404 5.3737A0.65 0.65 0 0 1 17.0404 6.2929L10.4596 12.8737A0.65 0.65 0 0 1 9.5404 12.8737L7.1263 10.4596A0.65 0.65 0 0 1 7.1263 9.5404Z"/><path d="M6.6667 10L4.6419 12.0247A0.2 0.2 0 0 0 4.5833 12.1661L4.5833 15.4167L7.5 15.4167L10 13.3333"/><path d="M2.5 17.9167L10.8333 17.9167"/></g></symbol>
+  <symbol id="i-globe" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><circle cx="10" cy="10" r="7.5"/><path d="M10.9634 2.5621A7.504 7.504 0 0 0 9.0366 2.5621Q7.6452 3.9922 6.8517 5.7596Q6.0678 7.5056 5.9561 9.375H2.5261A7.4963 7.4963 0 0 0 2.5261 10.625H5.9561Q6.0678 12.4944 6.8517 14.2404Q7.6452 16.0078 9.0366 17.4378A7.492 7.492 0 0 0 10.9634 17.4378Q12.3547 16.0078 13.1483 14.2404Q13.9322 12.4944 14.0439 10.625H17.4739A7.4963 7.4963 0 0 0 17.4739 9.375H14.0439Q13.9322 7.5056 13.1483 5.7596Q12.3547 3.9922 10.9634 2.5621ZM12.0079 6.2716Q12.6818 7.7726 12.7913 9.375H7.2087Q7.3182 7.7726 7.9921 6.2716Q8.7137 4.6643 10 3.3652Q11.2863 4.6643 12.0079 6.2716ZM7.9921 13.7284Q7.3182 12.2274 7.2087 10.625H12.7913Q12.6818 12.2274 12.0079 13.7284Q11.2863 15.3357 10 16.6348Q8.7137 15.3357 7.9921 13.7284Z" fill="currentColor" stroke="none" fill-rule="evenodd"/></g></symbol>
+  <symbol id="i-comment" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M4.25 3.5L15.75 3.5A1.25 1.25 0 0 1 17 4.75L17 12.25A1.25 1.25 0 0 1 15.75 13.5L9.3379 13.5A1.25 1.25 0 0 0 8.7081 13.6703L4.8798 15.9034A1.25 1.25 0 0 1 3 14.8237L3 4.75A1.25 1.25 0 0 1 4.25 3.5Z"/></g></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3.75 1.875H11.25A1.8751 1.8751 0 0 1 13.125 3.75V5.375H11.875V3.75A0.6251 0.6251 0 0 0 11.25 3.125H3.75A0.6251 0.6251 0 0 0 3.125 3.75V11.25A0.6251 0.6251 0 0 0 3.75 11.875H5.375V13.125H3.75A1.8751 1.8751 0 0 1 1.875 11.25V3.75A1.8751 1.8751 0 0 1 3.75 1.875Z" fill="currentColor" stroke="none" fill-rule="evenodd"/><rect x="7" y="7" width="10.5" height="10.5" rx="1.25"/></g></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5 5L15 15"/><path d="M5 15L15 5"/></g></symbol>
+  <symbol id="i-send" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M2.9363 8.1636L17.0764 2.6647A0.2 0.2 0 0 1 17.3353 2.9236L11.8364 17.0637A0.2 0.2 0 0 1 11.4687 17.0758L8.7808 11.3159A0.2 0.2 0 0 0 8.6841 11.2192L2.9242 8.5313A0.2 0.2 0 0 1 2.9363 8.1636Z"/><path d="M16.9377 3.9463L17.34 2.91A0.2 0.2 0 0 0 17.0764 2.6647L16.0538 3.0624L8.3081 10.8081A0.6206 0.6206 0 0 0 8.1837 10.9857L8.6996 11.2272A0.2007 0.2007 0 0 1 8.7808 11.3159L9.0143 11.8163A0.6206 0.6206 0 0 0 9.1919 11.6919L16.9377 3.9463Z" fill="currentColor" stroke="none" fill-rule="evenodd"/></g></symbol>
+  <symbol id="i-chat" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M4.25 3.5L15.75 3.5A1.25 1.25 0 0 1 17 4.75L17 12.25A1.25 1.25 0 0 1 15.75 13.5L9.3379 13.5A1.25 1.25 0 0 0 8.7081 13.6703L4.8798 15.9034A1.25 1.25 0 0 1 3 14.8237L3 4.75A1.25 1.25 0 0 1 4.25 3.5Z"/></g></symbol>
+  <symbol id="i-home" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3.6 16.25L3.6 8.5914A1.25 1.25 0 0 1 4.0572 7.6249L9.2072 3.4003A1.25 1.25 0 0 1 10.7928 3.4003L15.9428 7.6249A1.25 1.25 0 0 1 16.4 8.5914L16.4 16.25A1.25 1.25 0 0 1 15.15 17.5L4.85 17.5A1.25 1.25 0 0 1 3.6 16.25Z"/><path d="M8 17.5L8 13.5A1 1 0 0 1 9 12.5L11 12.5A1 1 0 0 1 12 13.5L12 17.5"/></g></symbol>
+  <symbol id="i-quote" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3.4583 4.1667H7.7917Q8.3333 4.1667 8.3333 4.7083V10.8333C8.3333 14.1667 5.8333 15.8333 2.9167 15.8333V13.3333C5 13.3333 5.4167 12.0833 5.4167 10H3.4583Q2.9167 10 2.9167 9.4583V4.7083Q2.9167 4.1667 3.4583 4.1667Z"/><path d="M12.2083 4.1667H16.5417Q17.0833 4.1667 17.0833 4.7083V10.8333C17.0833 14.1667 14.5833 15.8333 11.6667 15.8333V13.3333C13.75 13.3333 14.1667 12.0833 14.1667 10H12.2083Q11.6667 10 11.6667 9.4583V4.7083Q11.6667 4.1667 12.2083 4.1667Z"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M8.3333 4.1667C8.9167 8.3333 10 9.4167 14.1667 10C10 10.5833 8.9167 11.6667 8.3333 15.8333C7.75 11.6667 6.6667 10.5833 2.5 10C6.6667 9.4167 7.75 8.3333 8.3333 4.1667Z"/><path d="M15.8333 2.5L15.8333 5.8333"/><path d="M14.1667 4.1667L17.5 4.1667"/></g></symbol>
+  <symbol id="i-crop" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5 2.0833L5 13.75A1.25 1.25 0 0 0 6.25 15L17.9167 15"/><path d="M2.0833 5L13.75 5A1.25 1.25 0 0 1 15 6.25L15 17.9167"/></g></symbol>
+  <symbol id="i-dock-bottom" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><rect x="2.5" y="3.3333" width="15" height="13.3333" rx="1.25"/><path d="M2.5 11.6667L17.5 11.6667"/></g></symbol>
+  <symbol id="i-dock-right" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><rect x="2.5" y="3.3333" width="15" height="13.3333" rx="1.25"/><path d="M12.5 3.3333L12.5 16.6667"/></g></symbol>
+  <symbol id="i-hide" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5 5L9.4594 9.8649A0.2 0.2 0 0 1 9.4594 10.1351L5 15"/><path d="M10.8333 5L15.2928 9.8649A0.2 0.2 0 0 1 15.2928 10.1351L10.8333 15"/></g></symbol>
+  <symbol id="i-panel" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><rect x="2.5" y="3.3333" width="15" height="13.3333" rx="1.25"/><path d="M12.5 3.3333L12.5 16.6667"/></g></symbol>
+  <symbol id="i-popout" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M10.0549 3.5417H4.5833A1.8751 1.8751 0 0 0 2.7083 5.4167V15.4167A1.8751 1.8751 0 0 0 4.5833 17.2917H14.5833A1.8751 1.8751 0 0 0 16.4583 15.4167V9.9451A1.624 1.624 0 0 1 15.2083 9.0503V15.4167A0.6251 0.6251 0 0 1 14.5833 16.0417H4.5833A0.6251 0.6251 0 0 1 3.9583 15.4167V5.4167A0.6251 0.6251 0 0 1 4.5833 4.7917H10.9497A1.6239 1.6239 0 0 1 10.0549 3.5417Z" fill="currentColor" stroke="none" fill-rule="evenodd"/><path d="M16.5764 2.7148A0.626 0.626 0 0 0 16.2247 2.8914L7.8702 11.247A0.625 0.625 0 0 0 8.7056 12.1687L8.7752 12.1086L17.1425 3.7385A0.6242 0.6242 0 0 0 17.2852 3.4235Q17.2519 3.1518 17.05 2.9499Q16.8481 2.7481 16.5764 2.7148Z" fill="currentColor" stroke="none" fill-rule="evenodd"/><path d="M11.6667 3.3333L16.4667 3.3333A0.2 0.2 0 0 1 16.6667 3.5333L16.6667 8.3333"/></g></symbol>
+  <symbol id="i-theme-auto" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.4167A4.5833 4.5833 0 0 1 10 14.5833Z" fill="currentColor" stroke="none"/></g></symbol>
+  <symbol id="i-theme-light" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><circle cx="10" cy="10" r="3.75"/><path d="M16.6667 10L18.3333 10"/><path d="M14.714 14.714L15.8926 15.8926"/><path d="M10 16.6667L10 18.3333"/><path d="M5.286 14.714L4.1074 15.8926"/><path d="M3.3333 10L1.6667 10"/><path d="M5.286 5.286L4.1074 4.1074"/><path d="M10 3.3333L10 1.6667"/><path d="M14.714 5.286L15.8926 4.1074"/></g></symbol>
+  <symbol id="i-theme-dark" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M17.0833 11.6667A7.5 7.5 0 1 1 7.9167 2.9167A5.8333 5.8333 0 0 0 17.0833 11.6667Z"/></g></symbol>
+  <symbol id="i-pin" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6.6667 2.9167L13.3333 2.9167"/><path d="M7.5 2.9167L7.8988 7.7014A0.65 0.65 0 0 1 7.8022 8.0999L5.9321 11.0919A0.65 0.65 0 0 0 5.8333 11.4364L5.8333 11.9375A0.5625 0.5625 0 0 0 6.3958 12.5L13.6042 12.5A0.5625 0.5625 0 0 0 14.1667 11.9375L14.1667 11.4364A0.65 0.65 0 0 0 14.0679 11.0919L12.1978 8.0999A0.65 0.65 0 0 1 12.1012 7.7014L12.5 2.9167"/><path d="M10 12.5L10 17.9167"/></g></symbol>
+  <symbol id="i-link" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M11.25 5.4167L12.5 4.1667C13.7657 2.901 15.8177 2.901 17.0833 4.1667C18.349 5.4323 18.349 7.4843 17.0833 8.75L14.5833 11.25C13.3177 12.5157 11.2657 12.5157 10 11.25"/><path d="M11.25 5.4167L12.5 4.1667C13.7657 2.901 15.8177 2.901 17.0833 4.1667C18.349 5.4323 18.349 7.4843 17.0833 8.75L14.5833 11.25C13.3177 12.5157 11.2657 12.5157 10 11.25" transform="rotate(180 10 10)"/></g></symbol>
+  <symbol id="i-ul" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><circle cx="3.5" cy="5" r="0.625" fill="currentColor" stroke="none"/><path d="M7.5 5L17 5"/><circle cx="3.5" cy="10" r="0.625" fill="currentColor" stroke="none"/><path d="M7.5 10L17 10"/><circle cx="3.5" cy="15" r="0.625" fill="currentColor" stroke="none"/><path d="M7.5 15L17 15"/></g></symbol>
+  <symbol id="i-ol" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M2.5 4.1667L3.75 3.3333V7.5M2.5 7.5H5" stroke-width="1"/><path d="M2.5 12.0833C2.5 10.4167 5 10.4167 5 12.0833C5 13.3333 2.5 13.75 2.5 15.8333H5" stroke-width="1"/><path d="M8.3333 5.8333L17.5 5.8333"/><path d="M8.3333 14.1667L17.5 14.1667"/></g></symbol>
+  <symbol id="i-math" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M15 5.8333L15 3.5333A0.2 0.2 0 0 0 14.8 3.3333L5.4 3.3333A0.2 0.2 0 0 0 5.24 3.6533L9.775 9.7A0.5 0.5 0 0 1 9.775 10.3L5.24 16.3467A0.2 0.2 0 0 0 5.4 16.6667L14.8 16.6667A0.2 0.2 0 0 0 15 16.4667L15 14.1667"/></g></symbol>
+  <symbol id="i-mathblock" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><rect x="2.5" y="2.5" width="15" height="15" rx="1.25"/><path d="M7.0833 14.1667C8.75 14.1667 9.5 13.4167 9.75 11.75L10.25 8.25C10.5 6.5833 11.25 5.8333 12.9167 5.8333"/><path d="M7.5 9.5833L12.5 9.5833"/></g></symbol>
+  <symbol id="i-code" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6.5 5.5L3.0955 9.8772A0.2 0.2 0 0 0 3.0955 10.1228L6.5 14.5"/><path d="M13.5 5.5L16.9045 9.8772A0.2 0.2 0 0 1 16.9045 10.1228L13.5 14.5"/><path d="M11.5 3.5L8.5 16.5"/></g></symbol>
+  <symbol id="i-cite" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5.8333 2.5L14.1667 2.5A1.25 1.25 0 0 1 15.4167 3.75L15.4167 15.2631A1.25 1.25 0 0 1 13.5116 16.3276L10.6551 14.5698A1.25 1.25 0 0 0 9.3449 14.5698L6.4884 16.3276A1.25 1.25 0 0 1 4.5833 15.2631L4.5833 3.75A1.25 1.25 0 0 1 5.8333 2.5Z"/></g></symbol>
+  <symbol id="i-expand" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3.3333 7.5L3.3333 4.5833A1.25 1.25 0 0 1 4.5833 3.3333L7.5 3.3333"/><path d="M12.5 3.3333L15.4167 3.3333A1.25 1.25 0 0 1 16.6667 4.5833L16.6667 7.5"/><path d="M16.6667 12.5L16.6667 15.4167A1.25 1.25 0 0 1 15.4167 16.6667L12.5 16.6667"/><path d="M7.5 16.6667L4.5833 16.6667A1.25 1.25 0 0 1 3.3333 15.4167L3.3333 12.5"/></g></symbol>
+  <symbol id="i-collapse" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3.3333 7.5L6.25 7.5A1.25 1.25 0 0 0 7.5 6.25L7.5 3.3333"/><path d="M12.5 3.3333L12.5 6.25A1.25 1.25 0 0 0 13.75 7.5L16.6667 7.5"/><path d="M16.6667 12.5L13.75 12.5A1.25 1.25 0 0 0 12.5 13.75L12.5 16.6667"/><path d="M7.5 16.6667L7.5 13.75A1.25 1.25 0 0 0 6.25 12.5L3.3333 12.5"/></g></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6 3.5L10.3586 7.8586A0.2 0.2 0 0 1 10.3586 8.1414L6 12.5" transform="rotate(180 8 8)"/></g></symbol>
+  <symbol id="i-close-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M4 4L12 12"/><path d="M4 12L12 4"/></g></symbol>
+  <symbol id="i-send-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M2.4363 6.497L13.5764 2.1648A0.2 0.2 0 0 1 13.8352 2.4236L9.503 13.5637A0.2 0.2 0 0 1 9.1353 13.5758L7.0308 9.0659A0.2 0.2 0 0 0 6.9341 8.9692L2.4242 6.8647A0.2 0.2 0 0 1 2.4363 6.497Z"/><path d="M13.5499 3.1572L13.8399 2.41A0.2 0.2 0 0 0 13.5764 2.1648L12.8428 2.4501L6.6465 8.6465A0.4984 0.4984 0 0 0 6.5469 8.7885L6.9496 8.9772A0.2011 0.2011 0 0 1 7.0308 9.0659L7.2115 9.4531A0.4984 0.4984 0 0 0 7.3535 9.3535L13.5499 3.1572Z" fill="currentColor" stroke="none" fill-rule="evenodd"/></g></symbol>
+  <symbol id="i-copy-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3 1.5H9A1.4999 1.4999 0 0 1 10.5 3V4.25H9.5V3A0.5002 0.5002 0 0 0 9 2.5H3A0.5002 0.5002 0 0 0 2.5 3V9A0.5002 0.5002 0 0 0 3 9.5H4.25V10.5H3A1.4999 1.4999 0 0 1 1.5 9V3A1.4999 1.4999 0 0 1 3 1.5Z" fill="currentColor" stroke="none" fill-rule="evenodd"/><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1"/></g></symbol>
+  <symbol id="i-pen-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5.6869 7.6464L10.9797 2.3536A0.5 0.5 0 0 1 11.6869 2.3536L13.6464 4.3131A0.5 0.5 0 0 1 13.6464 5.0203L8.3536 10.3131A0.5 0.5 0 0 1 7.6464 10.3131L5.6869 8.3536A0.5 0.5 0 0 1 5.6869 7.6464Z"/><path d="M5.3333 8L3.7253 9.6081A0.2 0.2 0 0 0 3.6667 9.7495L3.6667 12.3333L6 12.3333L8 10.6667"/><path d="M2 14.3333L8.6667 14.3333"/></g></symbol>
+  <symbol id="i-quote-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M2.7667 3.3333H6.2333Q6.6667 3.3333 6.6667 3.7667V8.6667C6.6667 11.3333 4.6667 12.6667 2.3333 12.6667V10.6667C4 10.6667 4.3333 9.6667 4.3333 8H2.7667Q2.3333 8 2.3333 7.5667V3.7667Q2.3333 3.3333 2.7667 3.3333Z"/><path d="M9.7667 3.3333H13.2333Q13.6667 3.3333 13.6667 3.7667V8.6667C13.6667 11.3333 11.6667 12.6667 9.3333 12.6667V10.6667C11 10.6667 11.3333 9.6667 11.3333 8H9.7667Q9.3333 8 9.3333 7.5667V3.7667Q9.3333 3.3333 9.7667 3.3333Z"/></g></symbol>
+  <symbol id="i-minus-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3 8L13 8"/></g></symbol>
+  <symbol id="i-plus-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3 8L13 8"/><path d="M8 3L8 13"/></g></symbol>
+  <symbol id="i-warning-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M8.8742 3.8235L13.4246 12.0144A1 1 0 0 1 12.5505 13.5L3.4495 13.5A1 1 0 0 1 2.5754 12.0144L7.1258 3.8235A1 1 0 0 1 8.8742 3.8235Z"/><path d="M8 6.5L8 9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></g></symbol>
+  <symbol id="i-chevron-down-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6 3.5L10.3586 7.8586A0.2 0.2 0 0 1 10.3586 8.1414L6 12.5" transform="rotate(90 8 8)"/></g></symbol>
+  <!-- Lantern 標誌（與 img/logo.svg 同形）：燈體 currentColor、玻璃是燈光色 -->
+  <symbol id="i-lantern" viewBox="0 0 32 32"><circle cx="16" cy="3.6" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.5 9.6h11l-1.6-3.1h-7.8z" fill="currentColor"/><rect x="9.5" y="9.4" width="13" height="2.2" rx=".6" fill="currentColor"/><path d="M11.4 12.6h9.2c.9 1.6 1.4 3.4 1.4 5.2s-.5 3.6-1.4 5.2h-9.2c-.9-1.6-1.4-3.4-1.4-5.2s.5-3.6 1.4-5.2z" style="fill: var(--lamp)"/><path d="M10.6 12.2v11.2M21.4 12.2v11.2M16 12.2v2M16 21.4v2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 14.6c1.6 1.6 2 3.2 0 5.6-2-2.4-1.6-4 0-5.6z" fill="currentColor"/><rect x="8.6" y="23.4" width="14.8" height="2.4" rx=".6" fill="currentColor"/><path d="M9.6 25.8h12.8l1.2 3.4H8.4z" fill="currentColor"/></symbol>
+</svg>
+
+<header class="top">
+  <!-- 窄螢幕（< 900px）左欄收成抽屜，這顆打開它 -->
+  <button id="toggleLib" class="tool" aria-expanded="false" aria-controls="lib">大綱</button>
+  <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-lantern"/></svg>Lantern</div>
+  <!-- 回到這篇所在的研究主題；從「全部論文」開的就回全部論文 -->
+  <button id="btnHome" class="backlink reader-only"><svg aria-hidden="true"><use href="#i-back"/></svg><span id="backName">全部論文</span></button>
+  <h1 id="paperTitle" class="title"></h1>
+  <div class="tools">
+    <div class="mui"><div class="segmented segmented-sm" id="trMode" role="group" aria-label="閱讀模式" title="保留版面翻譯">
+      <button type="button" class="segmented-item" data-mode="off" aria-pressed="true">原文</button>
+      <button type="button" class="segmented-item" data-mode="overlay" aria-pressed="false" title="譯文疊在原文位置，滑過看原文">譯文疊上</button>
+      <button type="button" class="segmented-item" data-mode="side" aria-pressed="false" title="原文頁和譯文頁左右並排，圖表保留">左右對照</button>
+    </div></div>
+    <button id="btnCrop" class="tool" title="框選圖表或公式請 AI 解釋（也可以按住 Shift 直接拖曳）"><svg aria-hidden="true"><use href="#i-crop"/></svg><span>框選問 AI</span></button>
+    <button id="btnHighlight" class="tool" title="自動標出新穎性、方法、結果"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>自動畫重點</span></button>
+    <button id="togglePanel" class="icon" title="顯示／收起右側面板" aria-label="顯示／收起右側面板"><svg aria-hidden="true"><use href="#i-panel"/></svg></button>
+  </div>
+  <div id="userBox" class="userbox"><span id="userName"></span><button id="btnConsole" class="link small" hidden>管理後台</button><button id="btnSettings" class="link small">設定</button><button id="btnLogout" class="link small">登出</button></div>
+  <button id="btnTheme" class="icon themebtn" aria-label="主題：自動"><svg aria-hidden="true"><use href="#i-theme-auto"/></svg></button>
+</header>
+
+<!-- 登入頁：燈從右上用細鏈垂下，大字 Lantern 壓在左下，休息的薛西弗斯貼齊右下角；短句在最下方每 10 秒換一句 -->
+<section id="loginView" class="view">
+  <div class="lglow" aria-hidden="true"></div>
+  <div class="lrest" aria-hidden="true"></div>
+  <div class="lhang" aria-hidden="true"><div class="lchain"></div><span class="llamp"><i class="f"></i><i class="l"></i></span></div>
+  <div class="lhero">
+    <h2 class="lmark">Lantern</h2>
+    <p class="vlede" id="loginNote"></p>
+    <div id="userGrid"></div>
+  </div>
+  <p class="lsay" id="loginSay"></p>
+  <footer class="lfoot">Lantern<span id="appVer"></span></footer>
+</section>
+
+<!-- 首頁：全部論文 + 各個 workspace -->
+<section id="homeView" class="view"><div class="vinner">
+  <div class="vhead"><div>
+    <h2 class="vtitle">論文庫</h2>
+    <p class="vlede">依研究主題分類；同一篇論文可以放進好幾個。</p>
+  </div></div>
+  <div class="mui llm-hint" hidden><div class="alert alert-warning" role="status"><svg class="icon alert-icon" aria-hidden="true"><use href="#i-warning-16"/></svg>
+    <div class="alert-body"><p class="alert-description">還沒設定 AI 模型，翻譯、摘要與問答都需要它。</p></div>
+    <button type="button" class="btn btn-sm open-llm-set">前往填入 API Key 或連接本機模型</button></div></div>
+  <div id="wsGrid" class="cards tiles"></div>
+</div></section>
+
+<!-- workspace 頁（也用來顯示「全部論文」） -->
+<section id="wsView" class="view"><div class="vinner">
+  <div class="vhead">
+    <div>
+      <button id="wsBack" class="link small">← 回論文庫</button>
+      <h2 id="wsTitle" class="vtitle"></h2>
+    </div>
+    <div class="vacts mui">
+      <select id="wsSort" class="select select-sm" aria-label="論文排序" title="論文排序">
+        <option value="new">加入時間（新→舊）</option><option value="old">加入時間（舊→新）</option>
+        <option value="title">標題 A–Z</option><option value="star">星號優先</option><option value="year">出版年份</option>
+      </select>
+      <input type="file" id="wsFile" accept="application/pdf" hidden><button id="wsUpload" class="tool">上傳 PDF</button>
+      <button id="wsArxiv" class="tool">匯入 arXiv</button>
+      <button id="wsAdd" class="tool ws-only">加入既有論文</button>
+      <button id="wsRename" class="tool ws-only">改名</button>
+      <button id="wsDelete" class="tool ws-only" title="論文本身會留在「全部論文」">刪除研究主題</button>
+    </div>
+  </div>
+  <div class="mui llm-hint" hidden><div class="alert alert-warning" role="status"><svg class="icon alert-icon" aria-hidden="true"><use href="#i-warning-16"/></svg>
+    <div class="alert-body"><p class="alert-description">還沒設定 AI 模型，翻譯、摘要與問答都需要它。</p></div>
+    <button type="button" class="btn btn-sm open-llm-set">前往填入 API Key 或連接本機模型</button></div></div>
+  <!-- 「論文｜Wiki｜問答」分頁；全部論文沒有 wiki，ws-only 會把它藏起來 -->
+  <div id="wsTabs" class="wtabs ws-only" role="group" aria-label="檢視">
+    <button data-tab="papers" aria-pressed="true">論文</button><button data-tab="wiki" aria-pressed="false">Wiki</button><button data-tab="ask" aria-pressed="false">問答</button>
+  </div>
+  <div id="wsStatus" class="muted small"></div>
+  <div id="wsPapers" class="cards papers"></div>
+  <div id="wsWiki" class="wiki" hidden>
+    <nav class="wnav" aria-label="Wiki 頁面">
+      <div class="wupd"><button id="wikiUpdate" class="tool" disabled>更新 Wiki</button><span id="wikiPending" class="muted small"></span></div>
+      <progress id="wikiBar" hidden></progress>
+      <div id="wikiProg" class="small muted" role="status" aria-live="polite"></div>
+      <ul id="wikiList" class="wlist"></ul>
+    </nav>
+    <article id="wikiPage" class="wpage"></article>
+  </div>
+  <!-- Wiki 問答：先查這個 workspace 的 Wiki 再回答 -->
+  <div id="wsAsk" class="ask" hidden>
+    <div class="ahead"><p class="muted">回答會先查這個研究主題的 Wiki，每個說法都標著出處。</p><button id="askClear" class="link small">清空對話</button></div>
+    <div id="askOut"></div>
+    <div class="askbox mui"><form id="qaForm" class="composer">
+      <textarea id="qaInput" class="composer-field" aria-label="問這個研究主題的 Wiki" placeholder="問一個跨論文的問題…"></textarea>
+      <div class="composer-toolbar"><div class="composer-end"><span class="composer-hint">Enter 送出，Shift＋Enter 換行</span>
+        <button class="btn btn-primary btn-square btn-sm send" aria-label="送出"><svg class="icon" aria-hidden="true"><use href="#i-send-16"/></svg></button></div></div>
+    </form></div>
+  </div>
+</div></section>
+
+<!-- 「加入既有論文」：從其他論文挑一篇 -->
+<div class="mui"><dialog id="addDlg" class="dialog" closedby="any" aria-labelledby="addHead">
+  <header class="dialog-header"><h2 class="dialog-title" id="addHead">加入既有論文</h2></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="addClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <div class="dialog-body"><ul id="addList" class="list"></ul></div>
+</dialog></div>
+
+<!-- 論文卡的「引用」：四種格式各自複製 -->
+<div class="mui"><dialog id="citeDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="citeHead">
+  <header class="dialog-header"><h2 class="dialog-title" id="citeHead">複製引用</h2><p id="citePaper" class="dialog-description"></p></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="citeClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <div id="citeBody" class="dialog-body" aria-live="polite"></div>
+</dialog></div>
+
+<!-- 管理後台 Console（Admin 專屬） -->
+<!-- 管理後台：元件依 Master UI 的 contract（frontend/vendor/master-ui.css，只在 .mui 內生效） -->
+<section id="consoleView" class="view"><div class="vinner mui">
+  <div class="vhead">
+    <div>
+      <button type="button" id="conBack" class="btn btn-quiet btn-sm btn-hang-start">← 回論文庫</button>
+      <h2 class="vtitle">管理後台</h2>
+      <p id="conSub" class="vlede"></p>
+    </div>
+  </div>
+  <div class="card con-overview"><div id="conOverview" class="card-body con-stats"></div></div>
+  <div id="conTabs" class="segmented con-tabs" role="group" aria-label="管理後台分頁">
+    <button type="button" class="segmented-item" data-tab="config" aria-pressed="true">模型與系統</button>
+    <button type="button" class="segmented-item" data-tab="users" aria-pressed="false" id="conTabUsersBtn">使用者</button>
+    <button type="button" class="segmented-item" data-tab="usage" aria-pressed="false">用量與花費</button>
+    <button type="button" class="segmented-item" data-tab="events" aria-pressed="false">事件與診斷</button>
+  </div>
+
+  <div id="conTabConfig" class="con-pane">
+    <div id="conCfgAlert" class="alert alert-warning" role="status" hidden>
+      <svg class="icon alert-icon" aria-hidden="true"><use href="#i-warning-16"/></svg>
+      <div class="alert-body">
+        <p class="alert-title">尚未設定可用的模型與金鑰</p>
+        <p id="conCfgAlertText" class="alert-description">選一個服務商範本、填入 API 金鑰後按「儲存設定」；本機模型（Ollama / vLLM）不需要金鑰。</p>
+      </div>
+    </div>
+    <section class="card">
+      <header class="card-header">
+        <h3 class="card-title">模型與供應商</h3>
+      </header>
+      <div class="card-body con-form">
+        <label class="field">服務商範本<select id="conPreset" class="select"></select></label>
+        <label class="field">協定類型<select id="conProvider" class="select"><option value="openai">OpenAI 相容</option><option value="anthropic">Anthropic (Claude)</option></select></label>
+        <label class="field" id="conBaseUrlWrap">API Base URL<input id="conBaseUrl" class="input" placeholder="https://api.openai.com/v1"></label>
+        <div class="field">
+          <label for="conApiKey">API 金鑰</label>
+          <div class="input-group">
+            <input id="conApiKey" class="input-group-field" type="password" autocomplete="off" placeholder="輸入新金鑰；留空沿用舊值">
+            <button type="button" id="conClearKey" class="btn">清除</button>
+          </div>
+        </div>
+        <label class="field">主力模型<input id="conModel" class="input" placeholder="例如 gpt-4o / claude-sonnet-4-6"></label>
+        <div class="field">
+          <label for="conFastModel">輕量模型</label>
+          <input id="conFastModel" class="input" placeholder="留空則沿用主力模型">
+          <p class="field-hint">翻譯、大綱、對齊這類量大的工作改用它，省錢也較快。</p>
+        </div>
+        <label class="field">回答語言<input id="conLang" class="input" list="langList"></label>
+        <label class="field">Context 上限（tokens）<input id="conCtxTokens" class="input" type="number" min="1024" step="1024"></label>
+        <label class="field">Max Output Tokens<input id="conMaxTokens" class="input" type="number" min="128" max="200000" step="256"></label>
+        <label class="field">並行請求數<input id="conConcurrency" class="input" type="number" min="1" max="64"></label>
+        <div class="field">
+          <label for="conReasoning">推理強度</label>
+          <select id="conReasoning" class="select"><option value="auto">自動（用模型預設）</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
+          <p class="field-hint">各服務商自動換成對應參數；模型不支援的選項會自動略過，不會失敗。不是每個模型都能關閉推理。</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="accordion">
+          <details class="accordion-item">
+            <summary class="accordion-trigger">進階角色設定（VLM / OCR / Embedding / Rerank / LaBSE / Semantic Scholar）<svg class="icon accordion-chevron" aria-hidden="true"><use href="#i-chevron-down-16"/></svg></summary>
+            <div class="accordion-content con-form">
+              <label class="field">視覺模型 (VLM)<input id="conVlmModel" class="input" placeholder="留空沿用主力模型"></label>
+              <label class="field">VLM Base URL<input id="conVlmBase" class="input" placeholder="留空沿用主端點"></label>
+              <label class="field">VLM API Key<input id="conVlmKey" class="input" type="password" autocomplete="off" placeholder="留空沿用主金鑰"></label>
+              <label class="check con-wide"><input type="checkbox" id="conOcrEnabled" class="checkbox"> 啟用掃描版 PDF OCR</label>
+              <label class="field">OCR 模型<input id="conOcrModel" class="input" placeholder="留空沿用視覺模型"></label>
+              <label class="field">OCR Base URL<input id="conOcrBase" class="input" placeholder="留空沿用 VLM 端點"></label>
+              <label class="field">Embedding 模型<input id="conEmbedModel" class="input" placeholder="留空改用 BM25"></label>
+              <label class="field">Embedding Base URL<input id="conEmbedBase" class="input" placeholder="留空沿用主端點"></label>
+              <label class="field">Embedding API Key<input id="conEmbedKey" class="input" type="password" autocomplete="off" placeholder="留空沿用主金鑰"></label>
+              <label class="field">Rerank 模型<input id="conRerankModel" class="input" placeholder="選填"></label>
+              <label class="field">Rerank Base URL<input id="conRerankBase" class="input" placeholder="選填"></label>
+              <label class="field">LaBSE 對齊端點<input id="conAlignUrl" class="input" placeholder="留空則選字對齊改問 LLM"></label>
+              <label class="field">LaBSE 模型名稱<input id="conAlignModel" class="input" placeholder="labse"></label>
+              <label class="check con-wide"><input type="checkbox" id="conS2Lookup" class="checkbox"> 啟用 Semantic Scholar 查書目與推薦</label>
+              <label class="field">Semantic Scholar Key<input id="conS2Key" class="input" type="password" autocomplete="off" placeholder="選填，避免 429 限流"></label>
+            </div>
+          </details>
+          <details class="accordion-item">
+            <summary class="accordion-trigger">存取與安全<svg class="icon accordion-chevron" aria-hidden="true"><use href="#i-chevron-down-16"/></svg></summary>
+            <div class="accordion-content con-form">
+              <label class="check con-wide"><input type="checkbox" id="conAllowPrivateUrls" class="checkbox"> 允許匯入／連接內網或本機位址（關閉可防 SSRF）</label>
+              <label class="check con-wide con-team"><input type="checkbox" id="conAllowUserKeys" class="checkbox"> 允許一般使用者在「設定」自訂 API Key (BYOK)</label>
+              <label class="check con-wide con-team"><input type="checkbox" id="conAllowSignup" class="checkbox"> 開放自主註冊（password 模式）</label>
+              <label class="field con-team">OIDC 登入按鈕文字<input id="conOidcLabel" class="input" placeholder="以 SSO 登入"></label>
+            </div>
+          </details>
+        </div>
+      </div>
+      <footer class="card-footer">
+        <span id="conCfgMsg" class="con-msg" role="status"></span>
+        <button type="button" id="btnConTestLlm" class="btn">測試連線</button>
+        <button type="button" id="btnConSaveCfg" class="btn btn-primary">儲存設定</button>
+      </footer>
+      <div id="conTestOut" class="card-body con-scroll"></div>
+    </section>
+  </div>
+
+  <div id="conTabUsers" class="con-pane" hidden>
+    <section class="card">
+      <header class="card-header"><h3 class="card-title">新增使用者</h3><p class="card-description">password 登入模式用</p></header>
+      <form id="conNewUserForm" class="card-body con-form">
+        <label class="field">帳號 ID<input id="nuUsername" class="input" required placeholder="例如 alice"></label>
+        <label class="field">顯示名稱<input id="nuName" class="input" required placeholder="Alice"></label>
+        <label class="field">Email（選填）<input id="nuEmail" class="input" type="email" placeholder="alice@example.com"></label>
+        <label class="field">密碼（至少 8 碼）<input id="nuPassword" class="input" type="password" minlength="8" required></label>
+        <label class="field">角色<select id="nuRole" class="select"><option value="user">一般使用者</option><option value="admin">管理員</option></select></label>
+        <div class="con-wide con-actions"><span id="nuMsg" class="con-msg" role="status"></span><button type="submit" class="btn btn-primary">建立帳號</button></div>
+      </form>
+    </section>
+    <section class="card">
+      <header class="card-header"><h3 class="card-title">使用者清單</h3></header>
+      <div id="conUsersBody" class="card-body con-scroll"></div>
+    </section>
+  </div>
+
+  <div id="conTabUsage" class="con-pane" hidden>
+    <section class="card">
+      <header class="card-header">
+        <h3 class="card-title">用量與花費</h3>
+        <div class="card-action con-filters">
+          <select id="conUsageDays" class="select select-sm" aria-label="統計期間"><option value="1">最近 24 小時</option><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option></select>
+          <button type="button" id="conUsageExport" class="btn btn-sm">匯出 CSV</button>
+        </div>
+      </header>
+      <div id="conUsageBody" class="card-body con-scroll con-report"></div>
+    </section>
+  </div>
+
+  <div id="conTabEvents" class="con-pane" hidden>
+    <section class="card" id="conEventsBox">
+      <header class="card-header">
+        <h3 class="card-title">事件與診斷</h3>
+        <div class="card-action con-filters">
+          <select id="conEvDays" class="select select-sm" aria-label="期間"><option value="1">最近 24 小時</option><option value="7" selected>最近 7 天</option><option value="30">最近 30 天</option></select>
+          <select id="conEvLevel" class="select select-sm" aria-label="等級"><option value="">全部</option><option>REPORT</option><option>ERROR</option><option>WARNING</option></select>
+          <input id="conEvQ" class="input input-sm" aria-label="使用者或論文 id" placeholder="使用者或論文 id（Enter）">
+        </div>
+      </header>
+      <div id="conEventsBody" class="card-body con-scroll con-report"></div>
+    </section>
+    <section class="card" id="conPaperBox" hidden>
+      <header class="card-header">
+        <button type="button" id="conPaperBack" class="btn btn-quiet btn-sm btn-hang-start">← 回事件列表</button>
+        <div class="card-action"><button type="button" id="conPaperOpen" class="btn btn-sm">在閱讀器開啟（唯讀）</button></div>
+      </header>
+      <div id="conPaperBody" class="card-body con-scroll con-report"></div>
+    </section>
+  </div>
+</div></section>
+
+<!-- 使用者設定 -->
+<div class="mui"><dialog id="setDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="setHead" style="--dialog-width: 680px">
+  <header class="dialog-header"><h2 class="dialog-title" id="setHead">設定</h2></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="setClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <datalist id="langList"><option value="繁體中文（台灣用語）"><option value="English"><option value="日本語"><option value="简体中文"></datalist>
+  <div class="dialog-body set-body">
+    <section id="setLlmLocal" class="setsec" hidden>
+      <h3>AI 模型與 API 金鑰</h3>
+      <p class="muted small">模型、金鑰與回答語言統一在管理後台設定。</p>
+      <button type="button" id="setGoConsole" class="btn btn-sm">前往「管理後台 → 模型與系統」</button>
+    </section>
+    <section id="setLlmBox" class="setsec">
+      <h3>AI 模型與 API 金鑰</h3>
+      <p id="setLlmEff" class="muted small"></p>
+      <p id="setLlmManaged" class="muted small" hidden></p>
+      <label id="setByokRow" class="choice"><span class="choice-body"><span class="choice-title">使用個人 API 金鑰</span>
+        <span class="choice-description">開啟後由你自己的服務商與額度負責計算。</span></span>
+        <input type="checkbox" role="switch" class="switch" id="setLlmEnabled"></label>
+      <div id="setLlmFields" class="con-form">
+        <label class="field">服務商範本<select id="setPreset" class="select"></select></label>
+        <label class="field">回答語言<input id="setLang" class="input" list="langList" placeholder="繁體中文（台灣用語）"></label>
+        <label class="field" id="setBaseUrlWrap">API Base URL<input id="setBaseUrl" class="input" placeholder="https://api.openai.com/v1"></label>
+        <div class="field">
+          <label for="setApiKey">API 金鑰</label>
+          <div class="input-group">
+            <input id="setApiKey" class="input-group-field" type="password" autocomplete="off" placeholder="sk-...；留空沿用已存金鑰">
+            <button type="button" id="setClearKey" class="btn">清除</button>
+          </div>
+        </div>
+        <label class="field">主力模型<input id="setModel" class="input" placeholder="例如 gpt-4o / claude-sonnet-4-6 / qwen3:8b"></label>
+      </div>
+      <div class="accordion">
+        <details id="setAdvBox" class="accordion-item">
+          <summary class="accordion-trigger">進階模型設定（輕量分流、視覺、Embedding、Semantic Scholar）<svg class="icon accordion-chevron" aria-hidden="true"><use href="#i-chevron-down-16"/></svg></summary>
+          <div class="accordion-content con-form">
+            <label class="field">輕量模型（翻譯 / 大綱 / 對齊）<input id="setFastModel" class="input" placeholder="留空沿用主力模型"></label>
+            <label class="field">視覺模型 (VLM)<input id="setVlmModel" class="input" placeholder="留空沿用主力模型"></label>
+            <label class="field">Embedding 模型<input id="setEmbedModel" class="input" placeholder="留空用 BM25 檢索"></label>
+            <label class="field">Context 上限（tokens）<input id="setCtxTokens" class="input" type="number" min="1024" step="1024"></label>
+            <label class="field">並行請求數<input id="setConcurrency" class="input" type="number" min="1" max="64"></label>
+            <label class="field">Semantic Scholar Key<input id="setS2Key" class="input" type="password" autocomplete="off" placeholder="選填，避免推薦限流"></label>
+            <label class="field">推理強度<select id="setReasoning" class="select"><option value="auto">自動（用模型預設）</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></label>
+          </div>
+        </details>
+      </div>
+      <div class="factions">
+        <button type="button" id="btnTestMyLlm" class="btn">測試連線</button>
+        <button type="button" id="btnSaveMyLlm" class="btn btn-primary">儲存模型設定</button>
+        <span id="setLlmMsg" class="small muted" role="status"></span>
+      </div>
+      <div id="setLlmTestOut" class="testout con-scroll"></div>
+    </section>
+
+    <section class="setsec">
+      <h3>閱讀自動化</h3>
+      <div class="set-choices">
+        <label class="choice"><span class="choice-body"><span class="choice-title">上傳後先在背景把整篇對照翻譯跑完</span>
+          <span class="choice-description">打開論文時譯文已經備好；每篇論文會多花一次整篇翻譯的 token。</span></span>
+          <input type="checkbox" role="switch" class="switch" id="setAutoTranslate"></label>
+        <label class="choice"><span class="choice-body"><span class="choice-title">論文加入研究主題就自動更新 Wiki</span>
+          <span class="choice-description">不必再到 Wiki 分頁按「更新 Wiki」；每加一篇會多花一次整理 Wiki 的 token。</span></span>
+          <input type="checkbox" role="switch" class="switch" id="setAutoWiki"></label>
+      </div>
+    </section>
+
+    <div id="setPwSec" class="accordion setsec" hidden>
+      <details class="accordion-item">
+        <summary class="accordion-trigger">修改密碼<svg class="icon accordion-chevron" aria-hidden="true"><use href="#i-chevron-down-16"/></svg></summary>
+        <div class="accordion-content">
+          <div class="con-form">
+            <label class="field">目前密碼<input id="pwOld" class="input" type="password" autocomplete="current-password"></label>
+            <label class="field">新密碼（至少 8 碼）<input id="pwNew" class="input" type="password" autocomplete="new-password" minlength="8"></label>
+          </div>
+          <div class="factions"><button type="button" id="btnPwSave" class="btn btn-primary">更新密碼</button><span id="pwMsg" class="small muted" role="status"></span></div>
+        </div>
+      </details>
+    </div>
+  </div>
+  <footer class="dialog-footer set-foot">
+    <button type="button" id="btnMyUsage" class="btn btn-quiet btn-sm">我的 API 用量</button>
+    <button type="button" id="btnReport" class="btn btn-quiet btn-sm">回報問題</button>
+    <button type="button" id="btnUsage" class="btn btn-quiet btn-sm" hidden>全站用量</button>
+    <button type="button" id="btnAdmin" class="btn btn-quiet btn-sm" hidden>故障與診斷</button>
+  </footer>
+</dialog></div>
+
+<!-- 回報問題：寫進 events（level=REPORT），管理者在「故障與診斷」看（docs/admin.md） -->
+<div class="mui"><dialog id="reportDlg" class="dialog" closedby="any" aria-labelledby="reportHead">
+  <form id="reportForm" method="dialog">
+    <header class="dialog-header"><h2 class="dialog-title" id="reportHead">回報問題</h2><p id="reportCtx" class="dialog-description"></p></header>
+    <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="reportClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+    <div class="dialog-body"><textarea id="reportText" class="input" rows="5" maxlength="2000" required aria-label="問題描述" placeholder="發生了什麼？在哪一頁？"></textarea></div>
+    <footer class="dialog-footer"><button type="button" class="btn" id="reportCancel">取消</button><button id="reportSend" class="btn btn-primary">送出</button></footer>
+  </form>
+</dialog></div>
+
+<!-- 故障與診斷：只有 ADMIN_USERS 看得到（docs/admin.md） -->
+<div class="mui"><dialog id="adminDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="adminHead" style="--dialog-width: 960px">
+  <header class="dialog-header"><h2 class="dialog-title" id="adminHead">故障與診斷</h2></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="adminClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <div class="dialog-body">
+    <div id="adminList">
+      <div class="con-filters adminfilters">
+        <select id="adminDays" class="select select-sm" aria-label="期間"><option value="1">最近 24 小時</option><option value="7" selected>最近 7 天</option><option value="30">最近 30 天</option></select>
+        <select id="adminLevel" class="select select-sm" aria-label="等級"><option value="">全部</option><option>REPORT</option><option>ERROR</option><option>WARNING</option></select>
+        <input id="adminQ" class="input input-sm" aria-label="使用者或論文 id" placeholder="使用者或論文 id（Enter）">
+      </div>
+      <div id="adminEvents" class="md con-scroll con-report" aria-live="polite"></div>
+    </div>
+    <div id="adminPaper" hidden>
+      <div class="row"><button type="button" id="adminBack" class="btn btn-quiet btn-sm btn-hang-start">← 回事件列表</button><button type="button" id="adminOpen" class="btn btn-sm">在閱讀器開啟</button></div>
+      <div id="adminPaperBody" class="md con-scroll con-report" aria-live="polite"></div>
+    </div>
+  </div>
+</dialog></div>
+
+<!-- API 用量：個人與全站共用（docs/usage.md） -->
+<div class="mui"><dialog id="usageDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="usageHead" style="--dialog-width: 720px">
+  <header class="dialog-header"><h2 class="dialog-title" id="usageHead">API 用量</h2></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="usageClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <div class="dialog-body">
+    <div class="con-filters usagefilters">
+      <select id="usageDays" class="select select-sm" aria-label="期間"><option value="1">最近 24 小時</option><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option></select>
+      <button type="button" class="btn btn-sm" id="usageExport" title="下載所選期間內每一次呼叫的明細（CSV，Excel 可直接開）">匯出 CSV</button>
+    </div>
+    <div id="usageBody" class="con-report con-scroll" aria-live="polite"></div>
+  </div>
+</dialog></div>
+
+<main>
+  <!-- 左欄只放「這篇」：大綱在上，下面是同研究主題的其他論文 -->
+  <aside id="lib" class="lib" tabindex="-1" aria-label="這篇論文">
+    <section>
+      <h2 class="lhead">大綱 <span class="lacts"><button id="btnAiOutline" class="link small" title="PDF 沒有目錄時用 AI 生成">AI 生成</button><button id="libPin" class="icon lpin" aria-pressed="false" title="固定左欄（不固定時，滑過左緣才展開）" aria-label="固定左欄"><svg aria-hidden="true"><use href="#i-pin"/></svg></button></span></h2>
+      <ul id="outline" class="list outline"></ul>
+    </section>
+    <section class="lsib">
+      <h2 class="lhead" id="sideHead">同主題的論文</h2>
+      <input id="libSearch" class="libsearch" aria-label="篩選論文" placeholder="篩選標題、標籤；Enter 搜尋全文">
+      <div id="tagBar" class="tagbar"></div>
+      <ul id="paperList" class="list sibs"></ul>
+      <div id="searchOut" hidden>
+        <h2 class="lhead">全文搜尋結果 <button id="searchClose" class="link small">關閉</button></h2>
+        <ul id="searchList" class="list hits"></ul>
+      </div>
+    </section>
+  </aside>
+
+  <div class="stage">
+    <section id="viewer" class="viewer">
+      <p id="roBanner" class="banner" role="status" hidden></p>
+      <div id="empty" class="empty">
+        <div class="moon"></div>
+        <p>選一篇論文開始閱讀。</p>
+        <p class="muted small">選取文字 → 解釋 / 翻譯 / 畫重點 / 寫註解 / 問 AI　　點 [12] 看引用　　Shift＋拖曳 框選圖表　　Ctrl/⌘＋拖曳 移動頁面　　右鍵 寫註解</p>
+      </div>
+      <div id="pages"></div>
+    </section>
+    <!-- 縮放與頁碼：PDF 區右下角的浮動小控制 -->
+    <div class="mui zoomctl"><div id="zoomBar" class="toolbar toolbar-floating" role="toolbar" aria-label="縮放與頁碼" focusgroup="toolbar wrap">
+      <button type="button" id="btnZoomOut" class="btn btn-quiet btn-square btn-sm" title="縮小" aria-label="縮小"><svg class="icon" aria-hidden="true"><use href="#i-minus-16"/></svg></button>
+      <span id="zoomLabel">120%</span>
+      <button type="button" id="btnZoomIn" class="btn btn-quiet btn-square btn-sm" title="放大" aria-label="放大"><svg class="icon" aria-hidden="true"><use href="#i-plus-16"/></svg></button>
+      <span class="toolbar-separator" role="separator" aria-orientation="vertical"></span>
+      <input id="pageInput" class="input input-sm" inputmode="numeric" aria-label="跳到第幾頁（Enter）" value="1"><span id="pageTotal">/ 0</span>
+    </div></div>
+    <!-- 頁面導軌：取代閱讀區的捲軸。燈光段＝目前看得到的範圍，右側刻度＝有螢光筆或註解的頁 -->
+    <div id="rail" class="rail" role="slider" tabindex="0" aria-label="頁面導軌" aria-orientation="vertical"
+         aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" title="點軌道跳到該處、拖燈光段捲動、點刻度跳到有標註的頁；上下鍵換頁">
+      <span class="rlamp"></span><span class="rlab rstart">1</span><span class="rlab rcur">1</span><span class="rlab rend"></span>
+      <span class="rticks"></span>
+    </div>
+  </div>
+
+  <aside class="panel">
+    <div class="pgrip" id="panelGrip" title="拖曳調整寬度" role="separator" aria-orientation="vertical"></div>
+    <div class="phead"><b>活動面板</b>
+      <button id="panelDock" class="link small" title="放回右側">停靠</button></div>
+    <nav class="tabs" role="tablist" aria-label="面板分頁">
+      <button role="tab" data-tab="read" class="on" aria-selected="true" aria-controls="tab-read">讀懂</button>
+      <button role="tab" data-tab="notes" aria-selected="false" aria-controls="tab-notes">標註</button>
+      <button role="tab" data-tab="notebook" aria-selected="false" aria-controls="tab-notebook">筆記</button>
+      <button role="tab" data-tab="refs" aria-selected="false" aria-controls="tab-refs">文獻</button>
+      <button role="tab" data-tab="wiki" aria-selected="false" aria-controls="tab-wiki">Wiki</button>
+      <span class="pacts">
+        <button id="panelBottom" class="icon" title="移到閱讀區下方" aria-label="移到閱讀區下方"><svg aria-hidden="true"><use href="#i-dock-bottom"/></svg></button>
+        <button id="panelFloat" class="icon" title="彈出成浮動視窗（可拖曳、可調整大小）" aria-label="彈出成浮動視窗"><svg aria-hidden="true"><use href="#i-popout"/></svg></button>
+        <button id="panelHide" class="icon" title="收起面板（頂列的面板鈕可再打開）" aria-label="收起面板"><svg aria-hidden="true"><use href="#i-hide"/></svg></button>
+      </span>
+    </nav>
+
+    <!-- 讀懂：摘要、解釋紀錄、問這篇的聊天（輸入框固定在分頁底部） -->
+    <div class="tab on" id="tab-read" role="tabpanel">
+      <div class="feed">
+        <div id="paperInfo" class="info"><p class="muted">開啟論文後，這裡會顯示論文資訊。</p></div>
+        <section class="psec"><div class="row"><h3>這篇在說什麼</h3><div><button id="btnSummary" class="small">產生摘要</button><button id="btnSummaryRe" class="link small">重新產生</button></div></div>
+          <div id="summaryOut" class="md"></div></section>
+        <section class="psec"><h3>解釋紀錄</h3><ul id="explainList" class="notes"></ul></section>
+        <section class="psec"><div class="row"><h3>問這篇論文</h3><button id="chatClear" class="link small">清除對話</button></div>
+          <div id="chatOut"></div></section>
+      </div>
+      <div class="chatbox mui"><form id="chatForm" class="composer">
+        <textarea id="chatInput" class="composer-field" aria-label="問這篇論文" placeholder="問這篇論文任何問題…"></textarea>
+        <div class="composer-toolbar"><div class="composer-end"><span class="composer-hint">Enter 送出，Shift＋Enter 換行</span>
+        <button class="btn btn-primary btn-square btn-sm send" aria-label="送出"><svg class="icon" aria-hidden="true"><use href="#i-send-16"/></svg></button></div></div>
+      </form></div>
+    </div>
+
+    <!-- 標註：螢光筆、自動標註、註解（內部 key 仍是 notes） -->
+    <div class="tab" id="tab-notes" role="tabpanel">
+      <div class="filters">
+        <div class="frow"><span class="small muted">顏色</span><span id="colorFilter" class="swatches"></span></div>
+        <div class="frow">
+          <label><input type="checkbox" id="showAuto" checked> 自動標註</label>
+          <label><input type="checkbox" id="showLabels" checked> 顯示標籤</label>
+        </div>
+        <div class="frow" id="autoFilter"></div>
+        <input id="noteSearch" aria-label="搜尋螢光筆" placeholder="搜尋螢光筆與自動標註…">
+      </div>
+      <div class="feed">
+        <section class="psec"><h3>螢光筆與自動標註</h3><ul id="notesList" class="notes"></ul></section>
+        <section class="psec"><h3>註解</h3><ul id="commentList" class="notes"></ul></section>
+      </div>
+    </div>
+
+    <!-- 筆記：這篇論文的一份 Markdown 筆記（docs/notes-design.md），自動儲存、私人 -->
+    <div class="tab" id="tab-notebook" role="tabpanel">
+      <div class="nbbar">
+        <div class="mui"><div class="segmented segmented-sm" id="nbMode" role="group" aria-label="書寫或閱讀">
+          <button type="button" class="segmented-item" data-m="edit" aria-pressed="true">書寫</button><button type="button" class="segmented-item" data-m="preview" aria-pressed="false" title="唯讀的排版結果">閱讀</button></div></div>
+        <button id="nbDraft" class="small" title="依這篇的標註、備註與 AI 解釋擬一份初稿，按「插入」才會放進筆記">AI 擬初稿</button>
+        <span class="nbmore"><button id="nbExport" class="link small">匯出 .md</button><button id="nbPrint" class="link small">列印</button>
+          <button id="nbWide" class="icon" title="展開書寫（Esc 收回）" aria-label="展開書寫" aria-pressed="false"><svg aria-hidden="true"><use href="#i-expand"/></svg></button></span>
+      </div>
+      <!-- 展開書寫時才顯示：論文標題、作者年份、存檔狀態 -->
+      <header class="nbhead" id="nbHead">
+        <div><h2 id="nbTitle"></h2><p id="nbMeta" class="small muted"></p></div>
+        <span id="nbHeadStatus" class="small muted" aria-hidden="true"></span>
+      </header>
+      <!-- 格式工具列：title 與快捷鍵由 app.js 的 NB_CMDS 填 -->
+      <div class="nbtools" id="nbTools" role="toolbar" aria-label="筆記格式">
+        <button class="icon nbtx" data-cmd="h1">H1</button><button class="icon nbtx" data-cmd="h2">H2</button><button class="icon nbtx" data-cmd="h3">H3</button>
+        <span class="nbsep"></span>
+        <button class="icon nbtx" data-cmd="bold"><b>B</b></button><button class="icon nbtx" data-cmd="italic"><i>I</i></button>
+        <button class="icon" data-cmd="code"><svg aria-hidden="true"><use href="#i-code"/></svg></button>
+        <button class="icon" data-cmd="link"><svg aria-hidden="true"><use href="#i-link"/></svg></button>
+        <span class="nbsep"></span>
+        <button class="icon" data-cmd="ul"><svg aria-hidden="true"><use href="#i-ul"/></svg></button><button class="icon" data-cmd="ol"><svg aria-hidden="true"><use href="#i-ol"/></svg></button>
+        <button class="icon" data-cmd="quote"><svg aria-hidden="true"><use href="#i-quote"/></svg></button>
+        <span class="nbsep"></span>
+        <button class="icon" data-cmd="math"><svg aria-hidden="true"><use href="#i-math"/></svg></button><button class="icon" data-cmd="mathblock"><svg aria-hidden="true"><use href="#i-mathblock"/></svg></button>
+        <button class="icon" data-cmd="cite" aria-haspopup="true"><svg aria-hidden="true"><use href="#i-cite"/></svg></button>
+        <div id="nbCitePick" class="nbpick" hidden></div>
+      </div>
+      <div class="feed nbfeed">
+        <p id="nbCardNote" class="nbcard small" hidden></p>
+        <p id="nbPlain" class="small muted" hidden>格式化編輯器載入失敗（連不到 CDN），先用純文字編輯；筆記照常自動儲存。</p>
+        <div id="nbMsg" class="nbmsg small" role="alert" hidden></div>
+        <section id="nbDraftBox" class="nbdraft" hidden>
+          <div class="row"><b class="small">AI 草稿（還沒放進筆記）</b>
+            <span><button id="nbInsert" class="small" disabled>插入</button><button id="nbDraftClose" class="link small">關閉</button></span></div>
+          <div id="nbDraftOut" class="md"></div>
+        </section>
+        <div class="nbbody">
+          <nav id="nbOutline" class="nboutline" aria-label="筆記大綱"></nav>
+          <div class="nbsheet" id="nbSheet">
+            <div id="nbEditor"></div>
+            <textarea id="nbText" class="nbtext" aria-label="這篇論文的筆記（Markdown）" spellcheck="false"
+              placeholder="寫下你對這篇的想法…支援 Markdown 與 $公式$。&#10;在 PDF 選字按「引用」（Q），或在「標註」分頁按「引用」，會把原文和可點回的連結放進來。"></textarea>
+          </div>
+          <div id="nbPreview" class="nbpreview" hidden></div>
+        </div>
+      </div>
+      <div class="nbfoot small"><span id="nbStatus" class="muted" role="status"></span><span id="nbCount" class="muted"></span></div>
+    </div>
+
+    <!-- 文獻：參考文獻、相關論文 -->
+    <div class="tab" id="tab-refs" role="tabpanel">
+      <div class="feed">
+        <section class="psec"><h3>參考文獻</h3>
+          <input id="refSearch" class="fullw" aria-label="搜尋參考文獻" placeholder="搜尋參考文獻…">
+          <ul id="refList" class="notes refs"></ul></section>
+        <section class="psec"><h3>相關論文</h3>
+          <div class="rbtns">
+            <button id="btnRelated" title="Semantic Scholar 依這篇推薦">與本篇相關</button>
+            <button id="btnRecLib" title="以論文庫所有論文為依據推薦">依我的論文庫推薦</button>
+          </div>
+          <div id="ingestStatus" class="muted small" role="status"></div>
+          <ul id="relatedList" class="related"><li class="muted small">按上方按鈕取得推薦（資料來自 Semantic Scholar）。</li></ul></section>
+      </div>
+    </div>
+
+    <!-- Wiki：這篇的論文頁置頂，其他提到它的頁面收成一行 -->
+    <div class="tab" id="tab-wiki" role="tabpanel">
+      <div class="feed" id="paperWiki"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- 選字後浮出的工具列 -->
+<div id="selBar" class="pill" role="toolbar" aria-label="選取文字的動作" hidden>
+  <button data-act="explain" title="解釋（E）">解釋</button>
+  <button data-act="translate" title="翻譯（T）">翻譯</button>
+  <span class="hlwrap">
+    <button data-act="highlight" title="畫重點（H）；滑過選顏色">畫重點</button>
+    <span class="palette" id="palette"></span>
+  </span>
+  <button data-act="comment" title="寫註解（C）">寫註解</button>
+  <button data-act="quote" title="引用到筆記（Q）">引用</button>
+  <button data-act="ask" title="針對選取的段落提問">問 AI</button>
+  <textarea id="askInput" rows="1" placeholder="想問什麼？Enter 送出" title="Enter 送出，Shift+Enter 或 Ctrl+Enter 換行" aria-label="針對選取段落提問" hidden></textarea>
+</div>
+
+<!-- 框選區域後浮出的工具列 -->
+<div id="cropBar" class="pill" hidden>
+  <button data-act="explain" title="解釋這個區域" aria-label="解釋這個區域"><svg aria-hidden="true"><use href="#i-explain"/></svg></button>
+  <textarea id="cropAsk" rows="1" placeholder="問這張圖 …" title="Enter 送出，Shift+Enter 或 Ctrl+Enter 換行" aria-label="針對框選區域提問"></textarea>
+  <button data-act="close" title="取消" aria-label="取消"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+</div>
+
+<!-- 右鍵選單 -->
+<div id="ctxMenu" class="menu" hidden>
+  <button data-act="comment"><svg aria-hidden="true"><use href="#i-comment"/></svg>寫註解</button>
+  <button data-act="explain"><svg aria-hidden="true"><use href="#i-explain"/></svg>解釋</button>
+  <button data-act="highlight"><svg aria-hidden="true"><use href="#i-pen"/></svg>畫重點</button>
+  <button data-act="quote"><svg aria-hidden="true"><use href="#i-quote"/></svg>引用到筆記</button>
+  <button data-act="copy"><svg aria-hidden="true"><use href="#i-copy"/></svg>複製</button>
+</div>
+
+<!-- 浮動 AI 卡片：解釋、翻譯、提問、註解都用它 -->
+<div id="aiCard" class="aicard" hidden>
+  <div class="ahead"><span class="atitle"></span>
+    <button class="icon" data-k="copy" title="複製" aria-label="複製"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+    <button class="icon" data-k="close" title="關閉（Esc）" aria-label="關閉"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="abody"></div>
+  <form class="afollow"><textarea rows="1" placeholder="繼續問 …" title="Enter 送出，Shift+Enter 或 Ctrl+Enter 換行" aria-label="追問"></textarea><button class="icon" title="送出" aria-label="送出"><svg aria-hidden="true"><use href="#i-send"/></svg></button></form>
+</div>
+
+<div id="citeCard" class="citecard" hidden></div>
+<div id="figCard" class="citecard figcard" hidden></div>
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<!-- 背景工作完成的小提示（toast()）；連不上伺服器的常駐提示（reach()） -->
+<div class="mui"><div id="toastRegion" class="toast-region" role="region" aria-label="通知" aria-live="polite"></div></div>
+<div id="nbPrintArea" class="md"></div><!-- 「列印」筆記時只印這塊（style.css 的 @media print） -->
+<div id="offline" class="offline-note" role="alert" hidden><span class="sis sis-rest" style="--sz:64px" aria-hidden="true"><i class="f"></i></span><span>連不上伺服器。檢查伺服器是否還在跑，然後重新整理。</span></div>
+<script src="app.js"></script>
+</body>
+</html>

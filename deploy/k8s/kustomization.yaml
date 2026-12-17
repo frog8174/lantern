@@ -1,0 +1,23 @@
+# kubectl apply -k deploy/k8s   （先建好 Secret，見 docs/deploy.md）
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: lantern
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+# 模型組：要切換就改下面 envs 那一行（claude ↔ qwen），再 kubectl apply -k deploy/k8s。
+# 名稱會帶內容雜湊，apply 後 Deployment 自動換新 pod，不用 rollout restart
+configMapGenerator:
+  - name: lantern-models
+    envs:
+      - models-qwen.env      
+      # 或 models-claude.env
+images:
+  - name: lantern
+    newName: ghcr.io/frog8174/lantern
+    newTag: "0.4.0"

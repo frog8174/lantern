@@ -1,0 +1,6 @@
+# 開發用工具，不進公開版（scripts/export_public.sh 用 git archive 匯出時會略過）
+.claude/ export-ignore
+.agents/ export-ignore
+graphify-out/ export-ignore
+CLAUDE.md export-ignore
+skills-lock.json export-ignore

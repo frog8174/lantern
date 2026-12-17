@@ -1,0 +1,46 @@
+name: 回報問題
+description: 功能壞掉、結果不對或畫面異常
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生了什麼
+      description: 你做了什麼、預期看到什麼、實際看到什麼。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      placeholder: |
+        1. 上傳一篇 PDF
+        2. 切到「左右對照」
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 登入頁右下角或管理後台標題下方的版本號。
+      placeholder: v0.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 部署方式
+      options:
+        - 個人自架（docker compose / AUTH_MODE=local）
+        - 團隊部署（password / oidc）
+        - 本機開發（uv）
+  - type: input
+    id: model
+    attributes:
+      label: 服務商與模型
+      description: 例如 OpenAI gpt-5.1、Anthropic claude-sonnet-5-5、Ollama qwen3:8b。不要貼 API 金鑰。
+  - type: textarea
+    id: logs
+    attributes:
+      label: 錯誤訊息或紀錄
+      description: 瀏覽器主控台或伺服器紀錄。貼上前先拿掉金鑰、網址裡的私人網域與個人資料。
+      render: text

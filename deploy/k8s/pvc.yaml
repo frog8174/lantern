@@ -1,0 +1,11 @@
+# SQLite、PDF、縮圖都在這裡。ReadWriteOnce + 單副本（SQLite 只能單寫者）
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lantern-data
+spec:
+  accessModes: [ReadWriteOnce]
+  # storageClassName: <your-storage-class>   # 留空則使用叢集預設 StorageClass
+  resources:
+    requests:
+      storage: 20Gi

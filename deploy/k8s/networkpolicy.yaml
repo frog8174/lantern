@@ -1,0 +1,18 @@
+# 只讓 kube-system（Traefik 所在）連 Lantern；其他 Pod 不能繞過 Ingress 直連，也就偽造不了 X-Forwarded-*。
+# 只管進站。kubelet probe 從本機節點來，Cilium 預設放行。
+# 注意：Traefik 若用 hostNetwork，這條比對不到它，網站會連不上。套用前先查，見 docs/deploy.md「NetworkPolicy」。
+# shortcut: 出站未限制（Anthropic、Keycloak、arXiv 的 IP 會變），要擋金鑰外流時改用 CiliumNetworkPolicy 的 toFQDNs
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lantern-ingress
+spec:
+  podSelector:
+    matchLabels: { app: lantern }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: TCP, port: 7800 }

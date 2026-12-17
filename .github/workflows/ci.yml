@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2   # 沒有 v10 主版號標籤，要寫完整版號
+        with:
+          enable-cache: true
+      - run: uv lock --check   # pyproject 改了就要一起提交 uv.lock
+      - run: uv sync --frozen
+      - run: uv run --frozen pytest -q
+      # 前端沒有建置步驟：至少確認 app.js 語法正確、index.html 沒有重複 id
+      - run: node --check frontend/app.js
+      - name: index.html 沒有重複 id
+        run: |
+          dup=$(grep -o 'id="[^"]*"' frontend/index.html | sort | uniq -d)
+          if [ -n "$dup" ]; then echo "重複的 id：$dup"; exit 1; fi
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,16 @@
+name: 功能建議
+description: 想要的新功能或改進
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解決的問題
+      description: 讀論文時卡在哪裡？現在怎麼繞過？
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 想法
+      description: 你希望它怎麼運作。畫面草圖也很歡迎。

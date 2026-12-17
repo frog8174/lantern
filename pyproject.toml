@@ -1,0 +1,31 @@
+[project]
+name = "lantern-paper-reader"
+version = "0.4.0"
+description = "開源 AI 論文閱讀器：保留版面對照翻譯、語境解釋與研究主題 Wiki，支援個人自架與團隊部署"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.3.0",
+    "authlib>=1.9.1",
+    "cryptography>=43.0",
+    "fastapi>=0.110",
+    "httpx>=0.27",
+    "itsdangerous>=2.2.0",
+    "numpy>=1.26",
+    "openai>=1.40",
+    "pymupdf>=1.24",
+    "python-multipart>=0.0.9",
+    "uvicorn[standard]>=0.29",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

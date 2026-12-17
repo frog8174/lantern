@@ -1,0 +1,71 @@
+"""Step 3 & Step 4 契約測試：前端靜態頁、Console/BYOK 必要元素、去實驗室字樣、README 與 SVG 視覺規範。"""
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_frontend_contains_byok_and_console_elements(fake_server):
+    with TestClient(app) as c:
+        r = c.get("/")
+        assert r.status_code == 200
+        html = r.text
+    for marker in ('id="consoleView"', 'id="btnConsole"', 'id="setPreset"', 'id="setApiKey"', 'id="btnMyUsage"'):
+        assert marker in html
+
+
+def test_frontend_has_no_banned_middot():
+    for rel in ("frontend/index.html", "frontend/app.js", "frontend/style.css"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert " · " not in text
+
+
+def test_readme_and_design_svgs():
+    svgs = ["docs/assets/hero.svg", "docs/assets/reader-preview.svg", "docs/assets/architecture.svg"]
+    for rel in svgs:
+        path = ROOT / rel
+        assert path.exists(), f"missing {rel}"
+        tree = ET.parse(path)
+        assert tree.getroot().tag.endswith("svg")
+        text = path.read_text(encoding="utf-8")
+        assert "◆" not in text and " · " not in text
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for rel in svgs:
+        assert rel in readme
+    assert (ROOT / "docs/models.md").exists()
+    assert len(readme.splitlines()) <= 140
+    assert len(re.findall(r"^## 快速開始", readme, re.M)) == 1
+    assert "這個服務沒有登入機制" not in readme
+    assert "◆" not in readme and " · " not in readme
+
+
+def test_master_ui_dialogs_and_master_icons_contract():
+    assert (ROOT / "scripts/vendor_master_icons.py").exists()
+
+    html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "frontend/app.js").read_text(encoding="utf-8")
+    assert "@master/icons" in html
+
+    dialogs = re.findall(r"<dialog\b[^>]*>", html)
+    assert dialogs
+    assert all('class="dialog' in d and 'class="dlg' not in d for d in dialogs)
+
+    defined = dict(re.findall(r'<symbol id="(i-[a-z0-9-]+)"[^>]*>(.*?)</symbol>', html, re.S))
+    assert "i-lantern" in defined
+    for sym_id, body in defined.items():
+        if sym_id != "i-lantern":
+            assert "<g " in body, f"{sym_id} missing wrapper <g> stroke attributes"
+
+    refs = set(re.findall(r'href="#(i-[a-z0-9-]+)"', html + "\n" + app_js))
+    refs.update(f"i-theme-{t}" for t in ("auto", "light", "dark"))
+    refs.update(f"i-{name}" for name in re.findall(r'\bicon\("([a-z0-9-]+)"\)', app_js))
+    missing = sorted(r for r in refs if r not in defined)
+    assert not missing, f"missing icon symbols: {missing}"
