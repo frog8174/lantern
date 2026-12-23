@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import auth, config, crypto, db, llm, settings
+from . import auth, backup, config, crypto, db, llm, notify, settings
 
 router = APIRouter(prefix="/api/console", tags=["console"])
 
@@ -197,7 +197,18 @@ def delete_console_user(target_uid: str, uid: auth.AdminUid):
 @router.get("/pulse")
 def console_pulse(_: auth.AdminUid, days: int = 1, since: float | None = None):
     """總覽：每 15 秒重讀一次，只查資料庫、不呼叫模型。"""
-    return db.pulse(max(1, min(days, 90)), since)
+    return db.pulse(max(1, min(days, 90)), since) | {"upkeep": {"backup": backup.status(), "notify": notify.status(), "disk": backup.disk()}}
+
+
+@router.post("/notify-test")
+async def notify_test(_: auth.AdminUid):
+    if not config.NOTIFY_URL:
+        raise HTTPException(400, "還沒設定 NOTIFY_URL")
+    try:
+        await notify.send(f"Lantern 測試訊息：通知設定好了。\n{config.PUBLIC_BASE_URL}/console/")
+    except Exception as e:
+        raise HTTPException(502, f"送不出去：{e if isinstance(e, RuntimeError) else type(e).__name__}") from e
+    return {"ok": True}
 
 
 @router.get("/usage")
@@ -229,6 +240,8 @@ def console_issues(_: auth.AdminUid):
 @router.put("/issues")
 def put_console_issue(body: IssueIn, _: auth.AdminUid):
     db.set_issue(body.key, body.until)
+    if body.until is not None:
+        notify.forget(body.key)
     return {"ok": True}
 
 

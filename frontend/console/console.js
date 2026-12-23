@@ -52,6 +52,8 @@ function toast(text, undo) {
 /** 把服務商的錯誤講成人話，並說下一步。認不得就照原文；原文在詳細頁一定看得到。 */
 const WHY = [
   [/insufficient_quota|exceeded your current quota|credit balance|billing/i, "模型服務的額度用完了", "到服務商那邊加值，或先換一個模型。", 1],
+  [/^backup failed/, "自動備份失敗", "看原文的原因；修好後一小時內會自己再試。", 1],
+  [/^data disk almost full/, "資料磁碟快滿了", "滿了就不能存論文和筆記。加大磁碟，或清掉不要的檔案。", 1],
   [/^rerank failed/, "重新排序失敗，改用原本的順序", "回答照常，只是引用的段落可能沒那麼準。", 1],
   [/^embed failed/, "語意檢索連不上，改用關鍵字", "論文照常匯入；修好後要重建索引。", 1],
   [/^query rewrite failed|^plan failed/, "改寫查詢失敗，直接用原句找", "回答照常，只是可能漏掉相關段落。", 1],
@@ -130,7 +132,8 @@ async function loadOverview(fresh) {
   if (first) $("#main").innerHTML = h`<header class="top" id="oHead"></header><dl class="cells" id="oCells"></dl>
     <section class="flow" aria-label="功能到模型的流量"><div id="flow"></div><p class="key" id="flowKey"></p></section>
     <section class="todo" id="todo" aria-label="待處理"></section>
-    <section class="beat" id="beat" aria-label="呼叫與失敗的時間分布"></section>`;
+    <section class="beat" id="beat" aria-label="呼叫與失敗的時間分布"></section>
+    <dl class="care" id="care" aria-label="維護"></dl>`;
   paint($("#oHead"), h`<div class="state${down.length ? " hot" : ""}"><h1>${head[0]}</h1><p>${head[1]}</p>${down.length > 0 && h`<p class="facts">最後成功 ${down[0].last_ok ? ago(down[0].last_ok) : "沒有紀錄"}，之後失敗 <b>${down[0].since_ok}</b> 次，影響 <b>${cause.users.length}</b> 人</p>`}</div>
     ${none ? h`<a class="btn main" href="#models">去設定</a>` : cause && down.length ? h`<a class="btn main" href="${href("issues", { i: cause.key })}">看原因</a>` : ""}${seg("期間", d, { 1: "24 小時", 7: "7 天", 30: "30 天" })}`);
   paint($("#oCells"), h`${cell("呼叫", num(t.calls), prev ? num(prev.calls) : undefined)}${cell("失敗", num(t.errors), prev && p.previous_errors ? num(prev.errors) : undefined, t.errors)}${
@@ -138,8 +141,21 @@ async function loadOverview(fresh) {
   paint($("#todo"), h`<h2>待處理 <b>${open.length || ""}</b></h2>${open.length ? h`<ul>${open.slice(0, 5).map((i) => h`<li>${issueRow(i, href("issues", { i: i.key }))}<button type="button" class="tick" data-done="${i.key}" data-k="d${i.key}" aria-label="處理好了" title="處理好了">${ico("check")}</button></li>`)}</ul>${
     open.length > 5 && h`<a class="more" href="#issues">全部 ${open.length} 件</a>`}` : h`<p class="calm">沒有待處理的事</p>`}`);
   drawBeat($("#beat"), p, d);
+  drawCare($("#care"), p.upkeep);
   drawFlow($("#flow"), p, first || !same);  // 等旁邊排好才量得到高度
   if (!first && before?.days === d) pulses(p.recent);
+}
+
+/** 維護：備份和通知都是選用，沒開就安靜寫著；開了卻出事才變橘色。 */
+function drawCare(box, { backup: b, notify: n, disk }) {
+  const row = (name, v, more, hot) => h`<div><dt>${name}</dt><dd class="${hot ? "hot" : ""}">${v}</dd><small>${more}</small></div>`;
+  paint(box, h`${!b.on ? row("備份", "沒有開", "選用")
+    : b.error ? row("備份", "失敗", b.error, true)
+    : b.late ? row("備份", b.last ? `上次 ${ago(b.last)}` : "還沒有", `每天會自動做一次`, !!b.last)
+    : row("備份", when(b.last), `共 ${b.count} 份${b.same_disk ? "，和資料放在一起" : ""}`)}${
+    n.on ? h`<div><dt>通知</dt><dd class="${n.error ? "hot" : ""}">${n.error ? "送不出去" : "開著"}</dd><small>${n.error || (n.ok ? `上次 ${ago(n.ok)}` : "出事會傳訊息到群組")}</small><button type="button" class="link" data-act="ping" data-k="ping">傳一則測試</button></div>`
+      : row("通知", "沒有開", "選用")}${
+    row("磁碟", `剩 ${Math.floor(100 * disk.free / disk.total)}%`, `${(disk.free / 1e9).toFixed(disk.free < 1e10 ? 1 : 0)} GB 可用`, disk.low)}`);
 }
 
 /** 流量圖：左邊是功能，右邊是模型。線多到畫不清楚時，一條線代表 unit 次。 */
@@ -582,6 +598,7 @@ document.addEventListener("click", (e) => {
   else if (d.days) { localStorage.setItem("lantern.console.days", d.days); go(S.page, { ...S.q, days: d.days, t: undefined }); }
   else if (d.metric) { swap({ by: d.metric }); paintUsage(); }
   else if (d.done) setDone(d.done, true); else if (d.undone) setDone(d.undone, false);
+  else if (d.act === "ping") { el.disabled = true; api("notify-test", { method: "POST" }).then(() => toast("送出了，去群組看一下"), (x) => toast(x.message)).finally(() => { el.disabled = false; }); }
   else if (d.view) go("issues", { ...S.q, view: d.view, i: undefined });
   else if (d.drop) go(S.page, { ...S.q, [d.drop]: undefined, i: undefined });
   else if ("back" in d) go("issues", { ...S.q, i: undefined });

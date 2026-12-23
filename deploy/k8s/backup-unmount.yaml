@@ -1,0 +1,13 @@
+# kubectl -n lantern patch deploy lantern --patch-file deploy/k8s/backup-unmount.yaml
+# NAS 要停很久時先拿掉掛載，Lantern 才開得起來。NAS 上的備份不受影響；恢復時再套用 backup-mount.yaml
+spec:
+  template:
+    spec:
+      volumes:
+        - name: backup
+          persistentVolumeClaim: null
+          emptyDir: {}
+      containers:
+        - name: lantern
+          env:
+            - { name: BACKUP_DIR, value: "" }

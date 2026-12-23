@@ -112,11 +112,16 @@ LLM_MOCK = _bool("LLM_MOCK", False)
 # 日誌等級；WARNING 以上另存 events 表，保留 EVENTS_KEEP_DAYS 天（docs/logging.md）
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
 EVENTS_KEEP_DAYS = int(os.environ.get("EVENTS_KEEP_DAYS", "30"))
+# 每天自動備份到這個資料夾（docs/backup.md）；留空＝不備份。要掛在另一顆磁碟或 NAS 上才防得了磁碟壞掉
+BACKUP_DIR = os.environ.get("BACKUP_DIR", "").strip()
+# 出事時傳訊息的 Slack 格式 webhook（docs/notify.md）；留空＝不通知。網址本身就是密碼，放 Secret
+NOTIFY_URL = os.environ.get("NOTIFY_URL", "").strip()
+BACKUP_HOUR = int(os.environ.get("BACKUP_HOUR", "3"))  # 幾點之後做（伺服器時區）
 
 # ---- 登入 ----
 # password：內建帳密（沒設時用這個：忘了設定也不會變成誰都能進）；local：單人自架免登入；oidc：Keycloak / 外部 SSO
 # dev：測試登入（選使用者、免密碼，cookie 未簽章），只能自己開發用
-VERSION = os.environ.get("APP_VERSION", "0.5.1")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
+VERSION = os.environ.get("APP_VERSION", "0.5.2")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
 AUTH_MODE = os.environ.get("AUTH_MODE", "password").lower()
 LOCAL_USER_ID = os.environ.get("LOCAL_USER_ID", "local")
 LOCAL_USER_NAME = os.environ.get("LOCAL_USER_NAME", "Me")

@@ -1,0 +1,45 @@
+# 備份放到 NAS（NFS）。kustomization.yaml 沒有包含這個檔：先改好下面兩個 <…>，再照 docs/backup.md 的順序套用
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: lantern-backup
+spec:
+  capacity: { storage: 100Gi }            # NFS 不會真的限制，配額在 NAS 上設
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain   # 刪掉 PVC 也不會動到 NAS 上的檔案
+  storageClassName: ""
+  # soft：NAS 沒回應時回報錯誤，不會一直卡住。只適合備份這種寫壞了可以重來、程式也會核對的用途
+  mountOptions: [nfsvers=4.1, soft, timeo=300, retrans=3, noatime]
+  nfs:
+    server: <NAS 的 IP>
+    path: <共用資料夾的路徑，例如 /volume1/lantern-backup>
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lantern-backup
+  namespace: lantern
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""                    # 一定要空字串，不然會去跟預設的 StorageClass 要空間
+  volumeName: lantern-backup
+  resources: { requests: { storage: 100Gi } }
+---
+# 先用這個小 Pod 試寫，確認權限對了再動 Lantern。身分和 Lantern 一樣是 uid 10001
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backup-check
+  namespace: lantern
+spec:
+  restartPolicy: Never
+  securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: check
+      image: busybox:1.37
+      command: ["sh", "-c", "echo hi > /backup/.check && mv /backup/.check /backup/.check2 && cat /backup/.check2 && df -h /backup && echo OK"]
+      volumeMounts: [{ name: backup, mountPath: /backup }]
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+  volumes:
+    - name: backup
+      persistentVolumeClaim: { claimName: lantern-backup }

@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 data/
+backup/
 .venv/
 __pycache__/
 *.pyc

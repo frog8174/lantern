@@ -85,3 +85,28 @@ def test_frontend_runs_without_the_internet():
     css = (FRONTEND / "vendor/katex/katex.min.css").read_text(encoding="utf-8")
     assert all((FRONTEND / "vendor/katex" / u).is_file() for u in re.findall(r"url\(([^)]+)\)", css))
     assert "script-src 'self';" in main._CSP
+
+
+def test_text_is_compressed_but_streams_and_pdfs_are_not(client, papers, monkeypatch):
+    gz = {"Accept-Encoding": "gzip"}
+    r = client.get("/app.js", headers=gz)
+    assert r.headers["content-encoding"] == "gzip" and int(r.headers["content-length"] if "content-length" in r.headers else 0) < (FRONTEND / "app.js").stat().st_size / 2
+    assert r.text == (FRONTEND / "app.js").read_text(encoding="utf-8")
+    assert client.get("/app.js", headers={**gz, "If-None-Match": r.headers["etag"]}).status_code == 304  # 沒改就不重傳
+    pdf = f"/api/papers/{papers['numeric']['id']}/pdf"
+    assert "content-encoding" not in client.get(pdf, headers=gz).headers
+    part = client.get(pdf, headers={**gz, "Range": "bytes=0-99"})
+    assert part.status_code == 206 and len(part.content) == 100 and "content-encoding" not in part.headers
+    monkeypatch.setattr(config, "LLM_MOCK", True)
+    with client.stream("POST", f"/api/papers/{papers['numeric']['id']}/chat", json={"question": "hi"}, headers=gz) as s:
+        assert s.headers["content-type"].startswith("text/event-stream") and "content-encoding" not in s.headers  # 壓了字就不會一個一個出來
+
+
+def test_api_docs_are_not_public_and_missing_pages_look_like_ours(client):
+    for path in ("/docs", "/redoc", "/openapi.json", "/no/such/page"):
+        r = client.get(path)
+        assert r.status_code == 404 and "這一頁是空的" in r.text and r.headers["content-security-policy"]
+    r = client.get("/api/nope")
+    assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
+    html = (FRONTEND / "404.html").read_text(encoding="utf-8")
+    assert not re.search(r'(?:src|href)="(?!/|https://)', html)  # 網址有好幾層時，相對路徑會找不到

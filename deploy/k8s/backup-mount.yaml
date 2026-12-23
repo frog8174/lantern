@@ -1,0 +1,16 @@
+# kubectl -n lantern patch deploy lantern --patch-file deploy/k8s/backup-mount.yaml
+# 只加備份的掛載和設定，其他不動；網站會重新啟動一次（docs/backup.md）
+spec:
+  template:
+    spec:
+      volumes:
+        - name: backup
+          emptyDir: null
+          persistentVolumeClaim: { claimName: lantern-backup }
+      containers:
+        - name: lantern
+          env:
+            - { name: BACKUP_DIR, value: /backup }
+            - { name: BACKUP_HOUR, value: "19" }   # 容器時區是 UTC：19 點＝台灣凌晨 3 點
+          volumeMounts:
+            - { name: backup, mountPath: /backup }

@@ -1,6 +1,8 @@
 /* Lantern：燈下的那一頁（docs/design.md）。
  * 深色書桌是主場，論文是桌上最亮的紙。燈光色只代表「目前位置／進行中／焦點／星號」，朱色只用在刪除與錯誤。
  * 所有文字配色都過 WCAG 4.5:1（亮 / 暗兩種模式）。 */
+/* 破折號和刪節號用中文字型：排在前面的英文字型也有這兩個字，但位置偏低、接不起來 */
+@font-face { font-family: "CJK Dash"; src: local("Microsoft JhengHei"), local("PingFang TC"), local("Noto Sans CJK TC"), local("Noto Sans TC"); unicode-range: U+2014, U+2026; }
 :root {
   /* 書桌與紙 */
   --desk: #E9E7E2;         /* 頁面底 */
@@ -10,10 +12,11 @@
   --sheet-ink: #23211E;    /* 紙上的字 */
   --ink: #23211E;          /* 桌上的字 */
   --ink-2: #5E594F;        /* 次要字 */
-  --ink-3: #757065;        /* 停用、placeholder、收著的圖示（≥4.5:1） */
+  --ink-3: #6A655B;        /* 說明、placeholder、收著的圖示：在桌面、面板、滑過的底上都 ≥4.5:1（tests/test_contrast.py） */
   --rule: #D3D0C8;         /* 細線 */
   --rule-strong: #B9B5AC;  /* 輸入框、次要按鈕邊框、捲軸 */
   --lamp: #A06E14;         /* 燈光：線、圈、焦點（淺色用深琥珀以達 3:1） */
+  --lamp-ink: #855B0E;     /* 燈光色的字：線可以淡一點，字不行 */
   --lamp-fill: rgba(232, 184, 92, .40);  /* 燈光照到的文字底 */
   --seal: #A9452F;         /* 刪除、錯誤 */
   --link: #2F4F6B;         /* 紙上的站內連結 */
@@ -38,8 +41,8 @@
   --radius-sheet: 2px; --radius-sm: 6px; --radius: 8px; --radius-dlg: 10px;
   /* 字體分工：標題 / 內文（行高 1.9）/ 工具（按鈕、選單、數字、AI 回答） */
   /* 前兩個是網路字體；後面是連不到外網時用的：Mac、Linux、Windows 內建的字體 */
-  --font-head: "Source Serif 4", "Noto Serif TC", Georgia, "Songti TC", "Noto Serif CJK TC", "Microsoft JhengHei", serif;
-  --font-body: "LXGW WenKai TC", "Kaiti TC", "DFKai-SB", serif;
+  --font-head: "CJK Dash", "Source Serif 4", "Noto Serif TC", Georgia, "Songti TC", "Noto Serif CJK TC", "Microsoft JhengHei", serif;
+  --font-body: "CJK Dash", "Source Serif 4", "LXGW WenKai TC", "Kaiti TC", "DFKai-SB", serif;  /* 英文和數字用襯線：文楷附的拉丁字母又細又寬，和中文不搭 */
   --font-tool: "Noto Sans TC", "PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
   /* 卡片網格（登入頁、首頁、研究主題頁） */
   --tap: 44px;             /* 觸控目標最小尺寸 */
@@ -59,7 +62,7 @@
   /* 深色書桌（主場）。PDF 頁面與紙面維持亮紙。這組值和下面 [data-theme="dark"] 那組相同，改的時候兩邊一起改 */
   :root:not([data-theme="light"]) {
     --desk: #1C1B19; --panel: #24221F; --leaf: #2E2B27; --sheet: #F3F0EA; --sheet-ink: #2A2825;
-    --ink: #E6E0D4; --ink-2: #A9A193; --ink-3: #8F887B;
+    --ink: #E6E0D4; --ink-2: #A9A193; --ink-3: #9A9488; --lamp-ink: var(--lamp);
     --rule: #3A3732; --rule-strong: #4A463F;
     --lamp: #E8B85C; --lamp-fill: rgba(232, 184, 92, .38);
     --seal: #D9836E; --primary-ink: #1C1B19; --tint: #33302B; --warn: #D2B27A;
@@ -71,7 +74,7 @@
 /* 燈下模式（閱讀頁）不論目前是什麼主題都關燈，用同一組 */
 :root[data-theme="dark"], body.night[data-view="reader"] {
   --desk: #1C1B19; --panel: #24221F; --leaf: #2E2B27; --sheet: #F3F0EA; --sheet-ink: #2A2825;
-  --ink: #E6E0D4; --ink-2: #A9A193; --ink-3: #8F887B;
+  --ink: #E6E0D4; --ink-2: #A9A193; --ink-3: #9A9488; --lamp-ink: var(--lamp);
   --rule: #3A3732; --rule-strong: #4A463F;
   --lamp: #E8B85C; --lamp-fill: rgba(232, 184, 92, .38);
   --seal: #D9836E; --primary-ink: #1C1B19; --tint: #33302B; --warn: #D2B27A;
@@ -104,7 +107,7 @@
   --radius-chip: 4px; --radius-control-sm: 6px; --radius-control: 6px; --radius-control-lg: 8px; --radius-surface: 8px;
 }
 /* 紙面（Wiki 頁、問答回答、筆記預覽）：深色模式裡也是亮紙，紙上一律用淺色主題的字、線與燈光 */
-.wpage, .qa.assistant, .nbpreview, .nbsheet, .gist.has { --ink: var(--sheet-ink); --ink-2: #5E594F; --ink-3: #8A857B; --rule: #D3D0C8; --rule-strong: #B9B5AC;
+.wpage, .qa.assistant, .nbpreview, .nbsheet, .gist.has { --ink: var(--sheet-ink); --ink-2: #5E594F; --ink-3: #6A655B; --rule: #D3D0C8; --rule-strong: #B9B5AC;
   --leaf: #ECEAE4; --card-bg: var(--leaf); --lamp: #A06E14; --seal: #A9452F; --sis-line: var(--sheet); color: var(--ink); }
 
 * { box-sizing: border-box; }
@@ -272,7 +275,7 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
 .rlab { position: absolute; right: 26px; font-size: 14px; line-height: 1; color: var(--ink-2); font-variant-numeric: tabular-nums;
   pointer-events: none; white-space: nowrap; }
 .rstart { top: 0; } .rend { bottom: 0; }
-.rcur { transform: translateY(-50%); color: var(--lamp); font-weight: 700; }
+.rcur { transform: translateY(-50%); color: var(--lamp-ink); font-weight: 700; }
 .rail.at-start .rstart, .rail.at-end .rend { visibility: hidden; }
 .rticks { position: absolute; inset: 0; pointer-events: none; }
 .rtick { position: absolute; left: 37px; width: 10px; height: 2px; padding: 0; border: none; border-radius: 0; background: var(--ink-2);
@@ -662,6 +665,8 @@ input[type="checkbox"]:where(:not(.checkbox, .switch)) { accent-color: var(--ink
 #nbPrintArea { display: none; }
 
 /* ---- 內文（Markdown）：書籍排版 ---- */
+/* 中英之間沒打空格時自動留一點；全形標點在行首、連著出現時不佔滿一格；段落最後不要只剩一兩個字 */
+body { text-autospace: normal; text-spacing-trim: trim-start; } .md :is(p, li), .cnote, .msg { text-wrap: pretty; }
 .md { font-family: var(--font-tool); overflow-wrap: anywhere; min-width: 0; position: relative; }
 /* position: relative 很重要：KaTeX 給螢幕閱讀器的隱藏元素是 position:absolute，沒有定位祖先時會以整頁為準，
    一長串公式就把整頁撐高，捲到底出現大片空白 */
@@ -1058,7 +1063,7 @@ body[data-view="login"] #loginView { display: flex; flex-direction: column; just
 @media (prefers-reduced-motion: reduce) { .tr-ring .fill { transition: none; } }
 .card .cdel:hover { color: var(--seal); }
 /* 處理階段：只在背景取書目／翻譯時出現，安靜的小字 + 燈光色（docs/ux-round1.md B2） */
-.cstage { color: var(--lamp); font-family: var(--font-tool); font-size: 14px; line-height: 1.5; }
+.cstage { color: var(--lamp-ink); font-family: var(--font-tool); font-size: 14px; line-height: 1.5; }
 /* 兩下刪除：第一下上膛，按鈕變朱色並換成俚語（armDelete） */
 button[data-armed] { color: var(--seal); }
 .card .cdel[data-armed] { color: var(--seal); opacity: 1; padding: 0 12px; white-space: nowrap; background: var(--panel);
@@ -1101,6 +1106,7 @@ button[data-armed] { color: var(--seal); }
 .witem:hover { color: var(--ink); background: var(--leaf); }
 .witem:focus-visible { outline: 2px solid var(--lamp); outline-offset: -2px; }
 .witem[aria-current="page"] { color: var(--ink); border-left-color: var(--lamp); background: var(--panel); }
+.witem small { display: block; font-size: 12px; line-height: 16px; margin-top: 2px; color: var(--ink-3); } .wtitle small { display: block; margin-top: 6px; font: 400 16px/24px var(--font-head); color: var(--ink-2); }
 /* 首頁（index）是目錄：用標題字體，和其他條目隔一道線 */
 .witem.home { font-family: var(--font-head); font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .wlist li:first-child:has(.home) { border-bottom: 1px solid var(--rule); margin-bottom: 4px; }

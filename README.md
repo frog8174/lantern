@@ -112,7 +112,7 @@ uv run pytest -q
 - 模型配置與本機 GPU 建議：[docs/models.md](docs/models.md)
 - 閱讀器、筆記與研究主題 Wiki：[docs/reader.md](docs/reader.md) ｜ [docs/notes-design.md](docs/notes-design.md) ｜ [docs/wiki.md](docs/wiki.md)
 - 檢索、對齊與 RAG：[docs/chat-rag.md](docs/chat-rag.md) ｜ [docs/retrieval.md](docs/retrieval.md) ｜ [docs/labse.md](docs/labse.md)
-- 認證、後台、部署與分支規範：[docs/auth.md](docs/auth.md) ｜ [docs/admin.md](docs/admin.md) ｜ [docs/deploy.md](docs/deploy.md) ｜ [docs/branches.md](docs/branches.md)
+- 認證、後台、部署與分支規範：[docs/auth.md](docs/auth.md) ｜ [docs/admin.md](docs/admin.md) ｜ [docs/deploy.md](docs/deploy.md) ｜ [docs/backup.md](docs/backup.md) ｜ [docs/notify.md](docs/notify.md) ｜ [docs/branches.md](docs/branches.md)
 - 安全護欄：[docs/guardrails.md](docs/guardrails.md)
 
 參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)，安全性問題請依 [SECURITY.md](SECURITY.md) 私下回報，版本變更見 [CHANGELOG.md](CHANGELOG.md)。

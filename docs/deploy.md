@@ -17,8 +17,8 @@ Ingress（Traefik，TLS）
 
 ## 1. 建映像
 ```bash
-docker build -t REGISTRY/lantern:0.5.1 .
-docker push REGISTRY/lantern:0.5.1
+docker build -t REGISTRY/lantern:0.5.2 .
+docker push REGISTRY/lantern:0.5.2
 ```
 目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
 
@@ -103,7 +103,7 @@ Ingress 這層不用額外設定：上傳大小預設無上限、SSE 預設即�
 - **上傳大 PDF 失敗**：多半是 Traefik `readTimeout`（見上）或另外掛的 Buffering middleware 的 `maxRequestBodyBytes`。
 - **/api/health 不要當 probe**：它會真的呼叫模型。
 - **查錯誤**：日誌是一行一個 JSON，WARNING 以上的也存在 `events` 表裡，用法見 [docs/logging.md](logging.md)。
-- **備份**：只要備份 PVC（`/data`）；SQLite 建議用 `sqlite3 /data/app.db ".backup …"` 或停機時複製。
+- **備份**：設定 `BACKUP_DIR` 就會每天自動做，見 [docs/backup.md](backup.md)。
 
 ## 待填
 - [ ] 映像倉庫（`kustomization.yaml` 的 `images.newName`，預設是範例網址）

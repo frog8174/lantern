@@ -42,8 +42,8 @@ kubectl -n lantern exec deploy/lantern -- sqlite3 /data/app.db \
 |---|---|---|
 | `lantern.http` | 沒接住的例外，回應 500 `{"detail": "internal error"}` | ERROR + traceback |
 | `lantern.sse` | 串流回答失敗，前端也會看到錯誤 | ERROR + traceback |
-| `lantern.pretranslate` | 背景預翻譯某一頁失敗 | ERROR + traceback |
 | `lantern.wiki` | 背景 wiki 更新失敗 | ERROR + traceback |
+| `lantern.backup` | 自動備份失敗、資料磁碟快滿（docs/backup.md） | ERROR |
 | `lantern.retrieval`、`lantern.chat` | embedding、改寫、rerank 失敗，已改用退路 | WARNING |
 | `lantern.usage`、`lantern.bib`、`lantern.align`、`lantern.auth` | 用量記錄、書目、逐句對應、OIDC callback 失敗 | WARNING |
 

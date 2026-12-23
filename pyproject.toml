@@ -1,6 +1,6 @@
 [project]
 name = "lantern-paper-reader"
-version = "0.5.1"
+version = "0.5.2"
 description = "開源 AI 論文閱讀器：保留版面對照翻譯、語境解釋與研究主題 Wiki，支援個人自架與團隊部署"
 readme = "README.md"
 requires-python = ">=3.11"

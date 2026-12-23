@@ -3388,10 +3388,14 @@ function renderCited(el, md, shared) {
       last.dataset.pages += `,${page}`; if (gap) before.remove(); c.remove(); continue;
     }
     if (before?.nodeType === 3) before.data = before.data.replace(/\s+$/, "");  // 號碼貼著前一個字
-    c.className = last?.classList?.contains("wnum") ? "wnum more" : "wnum"; c.textContent = s.n; c.dataset.pages = page; c.removeAttribute("title");
-    c.setAttribute("aria-label", `出處 ${s.n}：${s.title}，第 ${page} 頁`);
+    // 用 span 不用 button：瀏覽器把 button 當成一塊圖，前後都會斷行，標點就跑到下一行開頭
+    const n = Object.assign(document.createElement("span"), { className: last?.classList?.contains("wnum") ? "wnum more" : "wnum", textContent: s.n, tabIndex: 0 });
+    Object.assign(n.dataset, c.dataset, { pages: page });
+    n.setAttribute("role", "button"); n.setAttribute("aria-label", `出處 ${s.n}：${s.title}，第 ${page} 頁`);
+    c.replaceWith(n);
+    if (n.previousSibling?.nodeType === 3) n.previousSibling.data += "\u2060";  // 號碼也不要自己跑到下一行（word joiner，看不見）
   }
-  for (const p of $$("p", el)) if (p.children.length && !p.textContent.replace(/[\d\s,]/g, "") && [...p.children].every((x) => x.matches(".wnum"))) { p.className = "wonly"; p.prepend("出處 "); }
+  for (const p of $$("p", el)) if (p.children.length && !p.textContent.replace(/[\d\s,\u2060]/g, "") && [...p.children].every((x) => x.matches(".wnum"))) { p.className = "wonly"; p.prepend("出處 "); }
   if (shared) return;
   if (el.closest("#wikiPage")) citeNo = new Map([...src].map(([pid, s]) => [pid, s.n]));
   if (src.size) el.insertAdjacentHTML("beforeend", `<section class="srcs" aria-label="出處"><h4>出處</h4><ol>${[...src].map(([pid, s]) =>
@@ -3417,6 +3421,7 @@ for (const [on, off] of [["pointerover", "pointerout"], ["focusin", "focusout"]]
 }
 // 觸控沒有滑過：點號碼先看是哪篇，再從小卡選頁
 document.addEventListener("click", (e) => { const n = e.target.closest(".wnum"); if (n && matchMedia("(hover: none)").matches) { e.stopPropagation(); showTip(n); } }, true);
+document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".wnum")) { e.preventDefault(); e.target.click(); } });
 srcTip.onclick = (e) => { const b = e.target.closest(".spage"); if (b) { srcTip.hidden = true; openCite(b); } };
 
 /** keep：Wiki 更新跑完時用；正在改這一頁就只換左欄，不把編輯中的內容洗掉。 */
@@ -3445,12 +3450,27 @@ async function loadWiki(keep = false) {
   await showWikiPage(w.pages.some((p) => p.slug === wikiSlug) ? wikiSlug : w.pages[0].slug);
 }
 
+/** Wiki 標題拆成 [主標, 原文]。模型常寫成「Genetic gain（遺傳增益）與育種方程式」，中文句子被拆開；
+ *  有中文名稱就中文在前：[遺傳增益與育種方程式, Genetic gain]。SAM、GrabCut 這種專有名稱維持原樣。拆不出來就整個當主標。 */
+function splitTitle(t) {
+  const zh = (s) => /[\u4e00-\u9fff]/.test(s), m = /^([^（(]+?)\s*[（(]([^（()）]+)[)）]\s*(.*)$/.exec(t.trim());
+  if (!m) return [t, ""];
+  const [, a, inner, rest] = m, parts = inner.split(/[,，、;；]\s*/).filter(Boolean), named = parts.filter(zh), abbr = parts.filter((x) => !zh(x));
+  if (zh(a)) return zh(inner) ? [t, ""] : [a + rest, inner];  // 已經是「中文（原文）」
+  if (/^\S*(?:[a-z0-9-][A-Z]|[A-Z]{2})\S*$/.test(a)) return rest ? [t, ""] : [a, inner];  // GrabCut、MAS-YOLO、CLIP：名字本身就是主標
+  if (named.length !== 1 || (parts.length > 2 && /[a-z]/i.test(named[0]))) return rest || named.length ? [t, ""] : [a, inner];
+  return [named[0] + rest, abbr.length ? `${a}（${abbr.join("，")}）` : a];
+}
+const wikiName = (t, mark = "") => { const [main, sub] = splitTitle(t); return `${escapeHTML(main)}${mark}${sub ? `<small>${escapeHTML(sub)}</small>` : ""}`; };
+// 中文名稱在前（照筆畫），英文名稱在後（照字母），不要混著排
+const byStroke = new Intl.Collator("zh-Hant-TW-u-co-stroke"), isZh = (p) => /^[\u4e00-\u9fff]/.test(splitTitle(p.title)[0]);
+const byName = (a, b) => isZh(b) - isZh(a) || byStroke.compare(splitTitle(a.title)[0], splitTitle(b.title)[0]);
 let wikiPages = [];
 function drawWikiList(pages = wikiPages) {
   wikiPages = pages;
-  const q = $("#wikiFind").value.trim().toLowerCase(), row = (p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}"${p.slug === wikiSlug ? ' aria-current="page"' : ""}>${escapeHTML(p.title)}${p.edited ? '<i class="wed" title="你改過這一頁"></i>' : ""}</button></li>`;
+  const q = $("#wikiFind").value.trim().toLowerCase(), row = (p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}"${p.slug === wikiSlug ? ' aria-current="page"' : ""}>${wikiName(p.title, p.edited ? '<i class="wed" title="你改過這一頁"></i>' : "")}</button></li>`;
   const hit = pages.filter((p) => !q || p.title.toLowerCase().includes(q)), home = hit.filter((p) => p.slug === "index");
-  const paper = hit.filter((p) => p.slug.startsWith("paper-")), idea = hit.filter((p) => p.slug !== "index" && !p.slug.startsWith("paper-"));
+  const paper = hit.filter((p) => p.slug.startsWith("paper-")).sort(byName), idea = hit.filter((p) => p.slug !== "index" && !p.slug.startsWith("paper-")).sort(byName);
   $("#wikiFind").hidden = pages.length < 9;
   $("#wikiList").innerHTML = [["", home], ["概念與方法", idea], ["論文", paper]].filter(([, x]) => x.length).map(([t, x]) =>
     `${t ? `<h3>${t}<span>${x.length}</span></h3>` : ""}<ul>${x.map(row).join("")}</ul>`).join("") || '<p class="muted small">沒有符合的頁面。</p>';
@@ -3489,7 +3509,7 @@ const WIKI_CLASH = "這一頁剛剛在別的地方更新過。再按一次會用
 function drawWikiPage(p) {
   const page = $("#wikiPage"), can = p.slug !== "index";
   page.className = "wpage";
-  page.innerHTML = `<header class="whead"><h1 class="wtitle" tabindex="-1">${escapeHTML(p.title)}</h1>
+  page.innerHTML = `<header class="whead"><h1 class="wtitle" tabindex="-1">${wikiName(p.title)}</h1>
       <div class="wtools"><button data-w="edit">${icon("pen")}編輯</button><button data-w="ai">請 AI 改</button><details class="mnu"><summary aria-label="這一頁的其他動作" title="其他動作">${icon("more")}</summary>
         <div class="menu"><button data-w="history">歷史版本</button>${can ? '<button data-w="delete">刪除這一頁</button>' : ""}</div></details></div></header>
     <div id="wikiAsk"></div><div class="wbody"></div>

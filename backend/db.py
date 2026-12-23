@@ -322,15 +322,15 @@ def pulse(days: int, since: float | None = None) -> dict:
 _NOISE = re.compile(r"\breq_\w+|\bp\.\d+|\b0x[0-9a-f]+|\b[0-9a-f]{8,}(?:-[0-9a-f]+)*\b|(?<![\w.-])(?![45]\d\d\b)\d+", re.I)
 
 
-def issues() -> list[dict]:
+def issues(since: float = 0) -> list[dict]:
     """事件併成「一件一件的問題」（新的在前）：相同的錯誤算一件，使用者回報各自一件。
-    open＝還沒處理；標成處理好之後又發生，會自己變回 open，again 是之後又發生幾次。"""
+    open＝還沒處理；標成處理好之後又發生，會自己變回 open，again 是之後又發生幾次。since＝只看這之後的（通知用）。"""
     with conn() as c:
         until = dict(c.execute("SELECT key, until FROM issue_state").fetchall())
         ok = dict(c.execute("SELECT task, MAX(ts) FROM llm_usage GROUP BY task").fetchall())
         rows = c.execute(f"SELECT l.id, l.ts, l.level, l.source, l.user_id, l.paper_id, l.task, l.message, {_WHO} who, "
                          "p.title FROM events l LEFT JOIN users u ON u.id=l.user_id LEFT JOIN papers p ON p.id=l.paper_id "
-                         "ORDER BY l.ts DESC, l.id DESC").fetchall()
+                         "WHERE l.ts>? ORDER BY l.ts DESC, l.id DESC", (since,)).fetchall()
         out: dict[str, dict] = {}
         for r in rows:
             report = r["level"] == "REPORT"
@@ -405,6 +405,18 @@ def get_settings(uid: str) -> dict:
 def set_settings(uid: str, settings: dict) -> None:
     with conn() as c:
         c.execute("UPDATE users SET settings=? WHERE id=?", (json.dumps(settings, ensure_ascii=False), uid))
+
+
+def get_state(key: str) -> dict:
+    """程式自己記的小東西（這個站的代號、通知送到哪一則），和系統設定放同一張表。"""
+    with conn() as c:
+        r = c.execute("SELECT value FROM app_config WHERE key=?", (key,)).fetchone()
+    return json.loads(r["value"] or "{}") if r else {}
+
+
+def set_state(key: str, value: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO app_config (key, value, updated) VALUES (?,?,?)", (key, json.dumps(value, ensure_ascii=False), time.time()))
 
 
 def get_system_config() -> dict:

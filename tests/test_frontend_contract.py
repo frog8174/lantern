@@ -1,10 +1,14 @@
 """Step 3 & Step 4 契約測試：前端靜態頁、Console/BYOK 必要元素、去實驗室字樣、README 與 SVG 視覺規範。"""
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import app
@@ -77,3 +81,21 @@ def test_master_ui_dialogs_and_master_icons_contract():
     refs.update(f"i-{name}" for name in re.findall(r'\bicon\("([a-z0-9-]+)"\)', app_js))
     missing = sorted(r for r in refs if r not in defined)
     assert not missing, f"missing icon symbols: {missing}"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="要有 node")
+def test_wiki_titles_put_chinese_first():
+    js = (ROOT / "frontend/app.js").read_text(encoding="utf-8")
+    fn = js[js.index("function splitTitle"):]
+    want = {
+        "Genetic gain（遺傳增益）與育種方程式": ["遺傳增益與育種方程式", "Genetic gain"],
+        "Coordinate attention（CA，坐標注意力）": ["坐標注意力", "Coordinate attention（CA）"],
+        "遺傳增益（genetic gain）": ["遺傳增益", "genetic gain"],
+        "GrabCut（花朵區域分割）": ["GrabCut", "花朵區域分割"],  # 專有名稱本身就是主標
+        "DUS testing（Distinctness, Uniformity, Stability 測試）": ["DUS testing（Distinctness, Uniformity, Stability 測試）", ""],  # 拆不準就不拆
+        "Generative adversarial network（GAN）與 Pix2PixHD": ["Generative adversarial network（GAN）與 Pix2PixHD", ""],
+        "Mask R-CNN": ["Mask R-CNN", ""],
+    }
+    code = fn[:fn.index("\n}\n") + 3] + f"console.log(JSON.stringify({json.dumps(list(want))}.map(splitTitle)))"
+    out = subprocess.run(["node", "-e", code], capture_output=True, encoding="utf-8", check=True).stdout
+    assert json.loads(out) == list(want.values())

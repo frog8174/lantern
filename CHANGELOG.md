@@ -2,6 +2,24 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版號依 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [0.5.2] - 2026-12-23
+
+### 從 0.5.1 升級
+更新映像後重新啟動就好，不用 `reindex`。備份和通知都是選用，沒設定就不會開。
+
+### 維運
+- **每天自動備份**（選用，docs/backup.md）：設定 `BACKUP_DIR` 就會開。檢查過才算數，一行指令還原、不用停站。`docker compose` 預設就開，存在 `./backup`；要防磁碟壞掉請在 `.env` 設 `BACKUP_PATH` 到另一顆磁碟。
+- **出事時通知**（選用，docs/notify.md）：設定 `NOTIFY_URL`，有新錯誤或有人回報時傳訊息到 Slack、Mattermost、Google Chat 或 Discord。訊息不含論文內容和使用者。
+- 資料磁碟快滿時會提醒。後台總覽最下面多一列：備份、通知、磁碟。
+- 程式和樣式壓縮後再送，第一次打開少下載七成。
+- `/docs`、`/redoc`、`/openapi.json` 不再公開。
+
+### 畫面
+- 打錯網址時顯示自己的頁面，不再是一行程式碼。
+- **中英混排**：Wiki 標題中文在前、原文在下一行，舊的頁面也一起變；左欄中文、英文分開排序；內文英文改用搭配的襯線字；引用號碼後面的標點不再跑到行首。
+- AI 寫的內容改成中文在前、括號附原文，句子裡不再塞整串英文標題（已經產生的不會變）。
+- 淡灰字和琥珀色字加深，對比都達到 4.5:1（WCAG 2.2 AA）。
+
 ## [0.5.1] - 2026-12-23
 
 ### 從 0.5.0 升級
@@ -114,6 +132,7 @@
 
 實驗室內部版本，未公開發布；細節見 git 歷史。
 
+[0.5.2]: https://github.com/frog8174/lantern/releases/tag/v0.5.2
 [0.5.1]: https://github.com/frog8174/lantern/releases/tag/v0.5.1
 [0.5.0]: https://github.com/frog8174/lantern/releases/tag/v0.5.0
 [0.4.0]: https://github.com/frog8174/lantern/releases/tag/v0.4.0

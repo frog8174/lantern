@@ -41,6 +41,7 @@ import os
 import re
 import shutil
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated, AsyncIterator, Callable, Literal
 
@@ -53,12 +54,23 @@ from fastapi import Cookie, Depends, FastAPI, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, cite, config, console, crypto, db, features, llm, log, pdf_parse, prompts, reading, retrieval, sentalign, settings
+from . import auth, backup, cite, config, console, crypto, db, features, llm, log, notify, pdf_parse, prompts, reading, retrieval, sentalign, settings
 from .pdf_parse import parse_pdf
 
-app = FastAPI(title="Paper Reader")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    jobs = [asyncio.create_task(x.loop()) for x in (backup, notify)]
+    yield
+    for job in jobs:
+        job.cancel()
+
+
+# API 說明頁不公開：不用登入就能看到全部介面。要看就在自己電腦上 `python -c "from backend.main import app; print(app.routes)"`
+app = FastAPI(title="Lantern", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(console.router)
 db.init()
 if config.AUTH_MODE == "local":
@@ -100,6 +112,8 @@ class LimitBody:
 
 
 app.add_middleware(LimitBody)
+# 程式和樣式壓到約三分之一。串流回答、圖片、分段下載的 PDF 不壓（前三種 Starlette 本來就跳過）
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6, exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf"))
 
 # 登入 session：簽章 cookie（OIDC 的 state／nonce／PKCE 與 password 登入皆存在這裡）。
 # OIDC 模式一定要設 SESSION_SECRET；其他模式未設則從持久化主金鑰穩定衍生。
@@ -1565,6 +1579,8 @@ class _FrontendFiles(StaticFiles):
     否則瀏覽器會拿快取裡的舊 CSS / JS，改版後要強制重新整理才看得到。"""
 
     async def get_response(self, path, scope):
+        if scope["path"].startswith("/api/"):  # 打錯的 API 回 JSON，不回 404.html
+            raise HTTPException(404)
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
         resp.headers.update(_SAFE_HEADERS)
