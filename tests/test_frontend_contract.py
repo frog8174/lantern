@@ -50,9 +50,11 @@ def test_readme_and_design_svgs():
         assert "◆" not in text and " · " not in text
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for rel in svgs:
-        assert rel in readme
-    assert (ROOT / "docs/models.md").exists()
+    for f in (f for f in ("README.md", ".github/README.md") if (ROOT / f).exists()):  # 連結和圖都要在；後者只有私人版有
+        text = (ROOT / f).read_text(encoding="utf-8")
+        for link in re.findall(r"""\]\(([^)#\s]+)|src="([^"]+)\"""", text):
+            rel = next(x for x in link if x)
+            assert rel.startswith("http") or ((ROOT / f).parent / rel).exists(), f"{f}: {rel}"
     assert len(readme.splitlines()) <= 140
     assert len(re.findall(r"^## 快速開始", readme, re.M)) == 1
     assert "這個服務沒有登入機制" not in readme

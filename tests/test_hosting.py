@@ -91,7 +91,7 @@ def test_text_is_compressed_but_streams_and_pdfs_are_not(client, papers, monkeyp
     gz = {"Accept-Encoding": "gzip"}
     r = client.get("/app.js", headers=gz)
     assert r.headers["content-encoding"] == "gzip" and int(r.headers["content-length"] if "content-length" in r.headers else 0) < (FRONTEND / "app.js").stat().st_size / 2
-    assert r.text == (FRONTEND / "app.js").read_text(encoding="utf-8")
+    assert r.content == (FRONTEND / "app.js").read_bytes()
     assert client.get("/app.js", headers={**gz, "If-None-Match": r.headers["etag"]}).status_code == 304  # 沒改就不重傳
     pdf = f"/api/papers/{papers['numeric']['id']}/pdf"
     assert "content-encoding" not in client.get(pdf, headers=gz).headers

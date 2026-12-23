@@ -1211,6 +1211,8 @@ sis-push canvas { display: block; width: 100%; height: 100%; }
 /* 浮水印：靠著石頭休息，靜態、單色、極淡；放在空狀態右下角，文字疊在上面 */
 .sis-rest .f { --m: url(img/sisyphus/rest.png); background: var(--rule-strong); }
 .sis-line { display: inline-flex; align-items: center; gap: 8px; }
+/* 回答下面的一行：在等什麼、停止；停掉或失敗時的說明、再試一次 */
+.runbar, .cut { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px; }
 .cards-empty:has(.sis-rest), .wempty:has(.sis-rest) { position: relative; overflow: hidden; min-height: 200px; }
 .cards-empty:has(.sis-rest) { display: flex; align-items: center; padding-right: 220px; }
 .sis.wm { position: absolute; right: -10px; bottom: -36px; }

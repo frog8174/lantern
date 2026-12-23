@@ -48,7 +48,9 @@ from typing import Annotated, AsyncIterator, Callable, Literal
 import secrets
 from urllib.parse import urlencode
 
+import anthropic
 import httpx
+import openai
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import Cookie, Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -83,6 +85,17 @@ async def unhandled_error(request: Request, exc: Exception):
     """沒接住的例外：記下 traceback（使用者、論文由 usage_ctx 帶），前端只看到 internal error。"""
     logging.getLogger("lantern.http").error("%s %s failed", request.method, request.url.path, exc_info=exc)
     return JSONResponse({"detail": "internal error"}, status_code=500)
+
+
+
+@app.exception_handler(llm.ModelSilent)
+@app.exception_handler(openai.APIConnectionError)
+@app.exception_handler(anthropic.APIConnectionError)
+async def model_silent(request: Request, exc: Exception):
+    """不是串流的功能（目錄、自動標註…）遇到模型沒回應、連不上：告訴使用者原因。"""
+    logging.getLogger("lantern.http").error("%s %s: %s: %s", request.method, request.url.path, type(exc).__name__, exc)
+    return JSONResponse({"detail": llm.explain(exc)}, status_code=504)
+
 
 MAX_PDF_BYTES = 150 * 1024 * 1024
 
@@ -537,20 +550,38 @@ def _pdf_path(pid: str) -> str:
 
 
 def sse(gen: AsyncIterator[str], on_done: Callable[[str], None] | None = None) -> StreamingResponse:
-    async def wrapped():
+    """回答在另一個 task 產生，等模型的時候才送得出「排隊中」（llm.progress）。
+    瀏覽器斷線（按停止、離開）會取消它，模型的位子馬上讓出來。"""
+    out: asyncio.Queue[dict | None] = asyncio.Queue()
+
+    async def produce():
+        llm.progress.set(out.put_nowait)
         full = []
         try:
             async for piece in gen:
                 if isinstance(piece, dict):  # 回答以外的資訊（例如聊天的「這次讀了哪裡」）
-                    yield f"data: {json.dumps(piece, ensure_ascii=False)}\n\n"
+                    out.put_nowait(piece)
                     continue
                 full.append(piece)
-                yield f"data: {json.dumps({'t': piece}, ensure_ascii=False)}\n\n"
+                out.put_nowait({"t": piece})
             if on_done:
                 on_done("".join(full))
         except Exception as e:  # 模型連不上、context 太長…都回報給前端顯示
-            logging.getLogger("lantern.sse").error("stream failed: %s: %s", type(e).__name__, e, exc_info=True)
-            yield f"data: {json.dumps({'error': f'{type(e).__name__}: {e}'}, ensure_ascii=False)}\n\n"
+            quiet = isinstance(e, llm.ModelSilent)  # 等太久不是程式錯，traceback 沒有用
+            logging.getLogger("lantern.sse").error("stream failed: %s: %s", type(e).__name__, e, exc_info=not quiet)
+            out.put_nowait({"error": llm.explain(e)})
+        finally:
+            out.put_nowait(None)
+
+    async def wrapped():
+        job = asyncio.create_task(produce())
+        _bg_tasks.add(job)
+        job.add_done_callback(_bg_tasks.discard)
+        try:
+            while (m := await out.get()) is not None:
+                yield f"data: {json.dumps(m, ensure_ascii=False)}\n\n"
+        finally:
+            job.cancel()
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(wrapped(), media_type="text/event-stream",
@@ -573,7 +604,7 @@ async def _ocr_pages(path: str, pages: list[int]) -> tuple[dict[int, str], str |
     try:
         return dict(await asyncio.gather(*(one(p) for p in pages))), None
     except Exception as e:  # 模型不支援影像、連不上…論文照樣匯入，只是那幾頁沒文字
-        return {}, f"{type(e).__name__}: {e}"
+        return {}, llm.explain(e)
 
 
 _DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+")
@@ -594,18 +625,41 @@ def _duplicate(uid: str, pid: str, path: str, workspace: str | None) -> dict:
     return {"id": pid, "title": db.get_paper(pid)["title"], "duplicate": True}
 
 
+_parsing = asyncio.Semaphore(2)  # 同時最多解析兩篇：很多人一起上傳時，看論文的人還是順的
+
+
+def _sha256(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _try_parse(path: str) -> pdf_parse.ParsedPaper | None:
+    try:
+        return parse_pdf(path)
+    except Exception as e:  # 壞掉、有密碼、其實不是 PDF。在這裡就處理完：例外還握著檔案時，Windows 刪不掉
+        logging.getLogger("lantern.ingest").warning("cannot parse pdf: %s", type(e).__name__)
+    return None
+
+
+async def _parse(path: str) -> pdf_parse.ParsedPaper | None:
+    """在旁邊的執行緒解析。直接在這裡做的話，那段時間整個站都不會動。打不開回 None。"""
+    began = time.monotonic()
+    async with _parsing:
+        start = time.monotonic()
+        parsed = await asyncio.to_thread(_try_parse, path)
+    logging.getLogger("lantern.ingest").info("parsed" if parsed else "not parsed", extra={"data": {
+        "pages": parsed.num_pages if parsed else 0, "mb": round(os.path.getsize(path) / 1e6, 1),
+        "queued": round(start - began, 2), "secs": round(time.monotonic() - start, 2)}})
+    return parsed
+
+
 async def _ingest(uid: str, pid: str, filename: str, path: str, workspace: str | None) -> dict:
     llm.usage_ctx.set((uid, pid))  # OCR、書目都算這篇
-    with open(path, "rb") as f:
-        sha = hashlib.sha256(f.read()).hexdigest()
+    sha = await asyncio.to_thread(_sha256, path)
     if dup := db.find_duplicate(uid, sha256=sha):  # 同一個檔案：連解析都不用
         return _duplicate(uid, dup, path, workspace)
-    parsed = None
-    try:
-        parsed = parse_pdf(path)
-    except Exception as e:  # 壞掉、有密碼、其實不是 PDF
-        logging.getLogger("lantern.ingest").warning("cannot parse pdf: %s", type(e).__name__)
-    if not parsed:  # 離開 except 才刪：例外還握著檔案時，Windows 刪不掉
+    parsed = await _parse(path)
+    if not parsed:
         os.remove(path)
         raise HTTPException(400, "這個 PDF 打不開，檔案可能壞了或有密碼保護")
     cfg = llm.current_cfg()
@@ -758,6 +812,7 @@ async def _ensure_bib(p: dict) -> dict:
 
 async def _prefetch_bib(pid: str) -> None:
     """匯入後在背景先取書目，卡片才一開始就有作者與出處；失敗就等使用者按「引用」再試。"""
+    llm.background.set(True)
     _fetching_bib.add(pid)
     try:
         await _ensure_bib(db.get_paper(pid))
@@ -979,7 +1034,10 @@ class ChatIn(BaseModel):
 async def chat(pid: str, uid: Uid, body: ChatIn):
     p = _paper_or_404(pid, uid, write=True)
     history = db.list_messages(pid, limit=1000, ctx=True)
-    mid = db.add_message(pid, "user", body.question)
+    if history and (history[-1]["role"], history[-1]["content"]) == ("user", body.question):
+        mid = history.pop()["id"]  # 上次沒答完，再試一次：不要留下兩個一樣的問題
+    else:
+        mid = db.add_message(pid, "user", body.question)
     kept = [""]
 
     def save(ctx: str) -> None:
@@ -1343,6 +1401,7 @@ _wiki_jobs: dict[str, list] = {}  # shortcut: in-process state, breaks with mult
 
 
 async def _wiki_job(wid: str, uid: str) -> None:
+    llm.background.set(True)
     steps = _wiki_jobs[wid]
     try:
         while True:
@@ -1353,7 +1412,7 @@ async def _wiki_job(wid: str, uid: str) -> None:
                 break
     except Exception as e:  # 已整理好的論文已寫入 wiki_ingested，再按一次只做剩下的
         logging.getLogger("lantern.wiki").error("workspace %s: %s: %s", wid, type(e).__name__, e, exc_info=True, extra={"task": "wiki"})
-        steps.append({"error": f"{type(e).__name__}: {e}"})
+        steps.append({"error": llm.explain(e)})
     finally:
         steps.append(None)
         _wiki_jobs.pop(wid, None)
@@ -1480,9 +1539,7 @@ async def wiki_update(wid: str, uid: Uid):
             step, i = steps[i], i + 1
             if step is None:
                 return
-            if "error" in step:
-                raise RuntimeError(step["error"])
-            yield json.dumps(step, ensure_ascii=False)
+            yield {"error": step["error"]} if "error" in step else json.dumps(step, ensure_ascii=False)  # 錯誤 _wiki_job 記過了
 
     return sse(follow())
 
@@ -1508,8 +1565,11 @@ async def wiki_ask(wid: str, uid: Uid, body: AskIn):
         only = [p for p in dict.fromkeys(body.papers) if p in known]
         if not only:
             raise HTTPException(400, "選的論文已經不在這個研究主題裡")
-    msgs = await features.wiki_ask_messages(wid, db.list_wiki_messages(wid), body.question, only)
-    db.add_wiki_message(wid, "user", body.question, only)
+    history = db.list_wiki_messages(wid)
+    again = bool(history) and [history[-1][k] for k in ("role", "content", "papers")] == ["user", body.question, only]  # 同 chat()
+    msgs = await features.wiki_ask_messages(wid, history[:-1] if again else history, body.question, only)
+    if not again:
+        db.add_wiki_message(wid, "user", body.question, only)
     return sse(llm.stream_chat(msgs, task="wiki"), on_done=lambda t: db.add_wiki_message(wid, "assistant", t))
 
 

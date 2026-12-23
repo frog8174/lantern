@@ -58,6 +58,8 @@ const WHY = [
   [/^embed failed/, "語意檢索連不上，改用關鍵字", "論文照常匯入；修好後要重建索引。", 1],
   [/^query rewrite failed|^plan failed/, "改寫查詢失敗，直接用原句找", "回答照常，只是可能漏掉相關段落。", 1],
   [/^align-map/, "逐句對齊失敗，改用整段", "閱讀照常，只是點譯文時對不到單句。", 1],
+  [/ModelSilent: 排隊逾時/, "排隊逾時", "把「同時請求數」調大，或等人少一點。「紀錄」看得到位子被誰用掉。", 1],
+  [/ModelSilent: /, "模型回應逾時", "到「紀錄」看它平常要等多久；一直這樣就檢查模型主機。", 1],
   [/RateLimitError|\b429\b/, "呼叫太密集，被服務商擋下", "把「同時請求數」調小，或過一下再試。", 1],
   [/AuthenticationError|\b401\b|invalid.{0,12}api.?key/i, "金鑰不能用", "重新填一次金鑰，再按測試連線。", 1],
   [/PermissionDenied|\b403\b/, "這把金鑰沒有權限用這個模型", "換一個模型，或到服務商那邊開權限。", 1],
@@ -370,6 +372,27 @@ function paintUsage() {
     !local() && rank("使用者", "user", r.by_user, (x) => x.id, (x) => x.who)}${rank("論文", "paper", r.top_papers, (x) => x.id, (x) => x.title || "（已刪除）")}`);
 }
 
+/* ---------------- 紀錄：每次模型呼叫排多久、想多久、寫多久、怎麼結束（docs/timeouts.md） ---------------- */
+const ENDED = { ok: "完成", cut: "再找一次", stopped: "停止或離開", silent: "回應逾時", busy: "排隊逾時", error: "失敗" };
+const sec = (n) => n == null ? "—" : n < .05 ? "0 秒" : n < 10 ? `${n.toFixed(1)} 秒` : `${num(n)} 秒`;
+async function loadCalls(fresh) {
+  const d = Math.min(days(), 30), { task, bad } = S.q, r = await api(`calls?${new URLSearchParams({ days: d, task: task || "", bad: !!bad })}`);
+  if (!fresh()) return;
+  if (!$("#cHead")) $("#main").innerHTML = h`<header class="top" id="cHead"></header><section class="log" id="cTasks"></section><section class="log" id="cList"></section>`;
+  paint($("#cHead"), h`<h1>紀錄</h1>${seg("期間", d, { 1: "24 小時", 7: "7 天", 30: "30 天" })}`);
+  const n = (v) => h`<td class="n${v ? " hot" : " dim"}">${v || "0"}</td>`;
+  paint($("#cTasks"), r.tasks.length ? h`<table><thead><tr><th>功能</th><th class="n">呼叫</th><th class="n">排隊</th><th class="n">第一個回應</th><th class="n">最慢的 5%</th><th class="n">最長停頓</th><th class="n">回應逾時</th><th class="n">排隊逾時</th><th class="n">失敗</th><th class="n">停止或離開</th></tr></thead><tbody>${r.tasks.map((t) => h`<tr${t.task === task ? h` class="on"` : ""}><td><button type="button" class="plain" data-task="${t.task}" data-k="t${t.task}" aria-pressed="${t.task === task}">${taskName(t.task)}</button></td><td class="n">${num(t.calls)}</td><td class="n">${sec(t.queued)}</td><td class="n">${sec(t.first)}</td><td class="n">${sec(t.first95)}</td><td class="n">${sec(t.gap)}</td>${n(t.silent)}${n(t.busy)}${n(t.error)}<td class="n dim">${t.stopped}</td></tr>`)}</tbody></table>
+    <p class="note">「排隊」是最慢那 5% 的時間。超過這些就會停：排隊 ${sec(r.limits.queue)}、等第一個回應 ${sec(r.limits.first)}、寫到一半沒動靜 ${sec(r.limits.idle)}、改寫查詢全部 ${sec(r.limits.helper)}。</p>` : h`<p class="calm">這段期間還沒有模型呼叫</p>`);
+  const max = Math.max(1, ...r.recent.map((c) => c.secs || 0)), w = (v) => `${(100 * Math.max(0, v) / max).toFixed(2)}%`;
+  const bar = (c) => {  // 逾時的：最後卡住的那一段用熱色
+    const q = c.queued || 0, rest = c.secs - q, f = c.first ?? rest, t = (c.text ?? rest) - f, stuck = c.result === "silent" ? c.first == null ? f : c.gap : 0, wr = rest - f - t - (c.first == null ? 0 : stuck);
+    const part = (k, v, name) => v > 0 && h`<i class="${k}" style="width:${w(v)}" title="${name} ${sec(v)}"></i>`;
+    return h`<span class="span" role="img" aria-label="${[["排隊", q], ["等", c.first == null && stuck ? 0 : f], ["思考", t], ["寫", wr], ["卡住", stuck]].filter(([, v]) => v > 0).map(([k, v]) => `${k} ${sec(v)}`).join("，")}">${part("q", q, "排隊")}${c.first == null && stuck ? "" : part("f", f, "等第一個回應")}${part("t", t, "思考")}${part("w", wr, "寫")}${part("bad", stuck, "卡住")}</span>`; };
+  paint($("#cList"), h`<div class="chead"><h2>最近的呼叫</h2><div class="tabs" role="group" aria-label="篩選"><button type="button" data-bad="" data-k="b0" aria-pressed="${!bad}">全部</button><button type="button" data-bad="1" data-k="b1" aria-pressed="${!!bad}">只看出事的</button></div>
+      ${task && h`<div class="tags"><button type="button" class="tag" data-drop="task">${taskName(task)}${ico("close")}</button></div>`}<p class="key"><span class="q">排隊</span><span class="f">等第一個回應</span><span class="t">思考</span><span class="w">寫</span><span class="bad">卡住</span></p></div>
+    ${r.recent.length ? h`<table class="calls"><thead><tr><th>時間</th><th>功能</th><th>誰</th><th>模型</th><th class="wide">花在哪</th><th class="n">總共</th><th>結果</th></tr></thead><tbody>${r.recent.map((c) => h`<tr><td><time>${when(c.ts)}</time></td><td>${taskName(c.task)}</td><td>${c.background ? "背景" : c.who || "—"}</td><td class="dim">${modelName(c.model)}</td><td class="wide">${bar(c)}</td><td class="n">${sec(c.secs)}</td><td class="${["silent", "busy", "error"].includes(c.result) ? "hot" : c.result === "ok" ? "dim" : ""}">${ENDED[c.result] || c.result}</td></tr>`)}</tbody></table>` : h`<p class="calm">${bad ? "沒有出事的呼叫" : "沒有紀錄"}</p>`}`);
+}
+
 /* ---------------- 模型：誰用哪個模型。只送出有改的欄位 ---------------- */
 const FIELD = { preset: "服務商", provider: "協定", base_url: "網址", api_key: "金鑰", anthropic_api_key: "金鑰", model: "主力模型", fast_model: "輕量模型", vlm_model: "看圖模型", vlm_base_url: "看圖網址", vlm_api_key: "看圖金鑰",
   ocr_enabled: "掃描辨識", ocr_model: "掃描辨識模型", ocr_base_url: "掃描辨識網址", ocr_api_key: "掃描辨識金鑰", embed_model: "語意檢索模型", embed_base_url: "語意檢索網址", embed_api_key: "語意檢索金鑰", rerank_model: "重新排序模型", rerank_base_url: "重新排序網址", rerank_api_key: "重新排序金鑰",
@@ -589,7 +612,7 @@ $("#findQ").onkeydown = (e) => {
 };
 
 /* ---------------- 事件：全部委派，重畫不用重綁 ---------------- */
-const PAGES = { overview: { load: loadOverview }, issues: { load: loadIssues }, usage: { load: loadUsage }, models: { load: loadModels }, users: { load: loadUsers } };
+const PAGES = { overview: { load: loadOverview }, issues: { load: loadIssues }, usage: { load: loadUsage }, calls: { load: loadCalls }, models: { load: loadModels }, users: { load: loadUsers } };
 document.addEventListener("click", (e) => {
   const el = e.target.closest("button, a, tr[data-user]"); if (!el) return; const d = el.dataset;
   const user = d.user ?? el.closest("tr[data-user]")?.dataset.user;
@@ -599,6 +622,8 @@ document.addEventListener("click", (e) => {
   else if (d.metric) { swap({ by: d.metric }); paintUsage(); }
   else if (d.done) setDone(d.done, true); else if (d.undone) setDone(d.undone, false);
   else if (d.act === "ping") { el.disabled = true; api("notify-test", { method: "POST" }).then(() => toast("送出了，去群組看一下"), (x) => toast(x.message)).finally(() => { el.disabled = false; }); }
+  else if (d.bad !== undefined) go("calls", { ...S.q, bad: d.bad || undefined });
+  else if (d.task !== undefined && S.page === "calls") go("calls", { ...S.q, task: d.task === S.q.task ? undefined : d.task });
   else if (d.view) go("issues", { ...S.q, view: d.view, i: undefined });
   else if (d.drop) go(S.page, { ...S.q, [d.drop]: undefined, i: undefined });
   else if ("back" in d) go("issues", { ...S.q, i: undefined });

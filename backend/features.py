@@ -134,19 +134,23 @@ async def stream_block_translation(paper: dict, blocks: list[dict]) -> AsyncIter
             if m:
                 await queue.put({"i": int(m.group(1)), "tr": buf.strip()[m.end():].strip()})
         except Exception as e:
-            await queue.put({"error": f"{type(e).__name__}: {e}"})
+            await queue.put({"error": llm.explain(e)})
         finally:
-            await queue.put(None)
+            queue.put_nowait(None)
 
     # 各批同時送：vLLM 會把並行請求合併計算，比一批接一批快
     tasks = [asyncio.create_task(run(b)) for b in batches]
     done = 0
-    while done < len(tasks):
-        item = await queue.get()
-        if item is None:
-            done += 1
-        else:
-            yield item
+    try:
+        while done < len(tasks):
+            item = await queue.get()
+            if item is None:
+                done += 1
+            else:
+                yield item
+    finally:  # 使用者離開這一頁：還在翻的也停，把模型的位子讓出來
+        for t in tasks:
+            t.cancel()
 
 
 # ---------------- 圖片 / 公式截圖解釋（需要視覺模型）----------------

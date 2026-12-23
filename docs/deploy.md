@@ -17,8 +17,8 @@ Ingress（Traefik，TLS）
 
 ## 1. 建映像
 ```bash
-docker build -t REGISTRY/lantern:0.5.2 .
-docker push REGISTRY/lantern:0.5.2
+docker build -t REGISTRY/lantern:0.5.3 .
+docker push REGISTRY/lantern:0.5.3
 ```
 目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
 
@@ -102,6 +102,7 @@ Ingress 這層不用額外設定：上傳大小預設無上限、SSE 預設即�
 - **SSE 字一次全跳出來**：中間有東西在緩衝。Traefik 預設不會；檢查是否另外掛了 Buffering middleware 或前面還有一層代理／CDN。
 - **上傳大 PDF 失敗**：多半是 Traefik `readTimeout`（見上）或另外掛的 Buffering middleware 的 `maxRequestBodyBytes`。
 - **/api/health 不要當 probe**：它會真的呼叫模型。
+- **模型慢、沒回應**：後台「紀錄」看得到每次呼叫花在哪，等多久可以調，見 [docs/timeouts.md](timeouts.md)。
 - **查錯誤**：日誌是一行一個 JSON，WARNING 以上的也存在 `events` 表裡，用法見 [docs/logging.md](logging.md)。
 - **備份**：設定 `BACKUP_DIR` 就會每天自動做，見 [docs/backup.md](backup.md)。
 

@@ -17,6 +17,14 @@ def _task(record: logging.LogRecord) -> str | None:
     return next((t for x in (record, (record.exc_info or (None, None))[1], *args) if isinstance(t := getattr(x, "task", None), str)), None)
 
 
+def _detail(record: logging.LogRecord) -> str | None:
+    """具體的經過：traceback，或逾時的細節。畫面上只說「回應逾時」，要查就看這裡。"""
+    if record.exc_info:
+        return _plain.formatException(record.exc_info)
+    args = record.args if isinstance(record.args, tuple) else ()
+    return next((x.detail for x in args if isinstance(x, llm.ModelSilent)), None) or None
+
+
 def _ctx(record: logging.LogRecord) -> tuple:
     return *llm.usage_ctx.get(), _task(record)
 
@@ -26,8 +34,11 @@ class JsonFormatter(logging.Formatter):
         out = {"ts": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds"),
                "level": record.levelname, "logger": record.name, "msg": record.getMessage()}
         out |= {k: v for k, v in zip(("user", "paper", "task"), _ctx(record)) if v}
+        out |= getattr(record, "data", {})  # extra={"data": {…}}：數字各自一欄，jq 才好算
         if record.exc_info:
             out["exc"] = _plain.formatException(record.exc_info)
+        elif detail := _detail(record):
+            out["detail"] = detail
         return json.dumps(out, ensure_ascii=False)
 
 
@@ -39,8 +50,7 @@ class EventHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            db.add_event(record.created, record.levelname, record.name, *_ctx(record), record.getMessage(),
-                         _plain.formatException(record.exc_info) if record.exc_info else None)
+            db.add_event(record.created, record.levelname, record.name, *_ctx(record), record.getMessage(), _detail(record))
         except Exception:  # 資料庫寫不進去不能讓原本的程式出錯
             self.handleError(record)
 

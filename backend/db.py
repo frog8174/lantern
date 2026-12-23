@@ -20,6 +20,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from bisect import bisect_right
@@ -91,15 +92,41 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS issue_state (key TEXT PRIMARY KEY, until REAL);
+CREATE TABLE IF NOT EXISTS llm_calls (
+  ts REAL, user_id TEXT, paper_id TEXT, task TEXT, model TEXT, result TEXT, background INTEGER,
+  queued REAL, first REAL, text REAL, gap REAL, secs REAL
+);
+CREATE INDEX IF NOT EXISTS llm_calls_ts ON llm_calls(ts);
 CREATE TABLE IF NOT EXISTS app_config (
   key TEXT PRIMARY KEY, value TEXT, updated REAL
 );
 """
 
 
+_writing = threading.Lock()
+
+
+class _Conn(sqlite3.Connection):
+    """要寫之前先在程式裡排隊。SQLite 等鎖的方式是睡一下再搶，很多人同時存檔時會有人一直搶不到，
+    5 秒後 database is locked。讀不用排。"""
+    queued = False
+
+    def _line_up(self, sql: str) -> None:
+        if not self.queued and sql.split(None, 1)[0].upper() in ("INSERT", "UPDATE", "DELETE", "REPLACE", "BEGIN"):
+            self.queued = _writing.acquire(timeout=5)  # 排不到就照 SQLite 原本的方式等
+
+    def execute(self, sql, *args):
+        self._line_up(sql)
+        return super().execute(sql, *args)
+
+    def executemany(self, sql, *args):
+        self._line_up(sql)
+        return super().executemany(sql, *args)
+
+
 @contextmanager
 def conn():
-    c = sqlite3.connect(DB_PATH, timeout=5.0)
+    c = sqlite3.connect(DB_PATH, timeout=5.0, factory=_Conn)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA busy_timeout=5000")
@@ -108,6 +135,8 @@ def conn():
         c.commit()
     finally:
         c.close()
+        if c.queued:
+            _writing.release()
 
 
 def init() -> None:
@@ -147,7 +176,8 @@ def init() -> None:
         # annotations 加上中英對齊結果（譯文裡對應的那段，docs/reader.md）
         if "align" not in {r["name"] for r in c.execute("PRAGMA table_info(annotations)")}:
             c.execute("ALTER TABLE annotations ADD COLUMN align TEXT DEFAULT 'null'")
-        c.execute("DELETE FROM events WHERE ts<?", (time.time() - config.EVENTS_KEEP_DAYS * 86400,))
+        for t in ("events", "llm_calls"):
+            c.execute(f"DELETE FROM {t} WHERE ts<?", (time.time() - config.EVENTS_KEEP_DAYS * 86400,))
         # 測試使用者：只在 dev 模式建立，避免正式環境出現預設帳號
         if config.AUTH_MODE == "dev":
             c.executemany("INSERT OR IGNORE INTO users (id, name, created) VALUES (?,?,?)",
@@ -174,6 +204,34 @@ def add_usage(uid, pid, task, model, inp, out, cache_write, cache_read, cost) ->
     with conn() as c:
         c.execute("INSERT INTO llm_usage VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (time.time(), uid, pid, task, model, inp, out, cache_write, cache_read, cost))
+
+
+def add_call(ts, *rest) -> None:
+    """一次模型呼叫花的時間（docs/timeouts.md）。和用量分開存：llm_usage 要永久保留，也只有成功的。"""
+    with conn() as c:
+        c.execute("INSERT INTO llm_calls VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (ts, *rest))
+        c.execute("DELETE FROM llm_calls WHERE ts<?", (ts - config.EVENTS_KEEP_DAYS * 86400,))
+
+
+def calls(days: int, task: str | None = None, bad: bool = False) -> dict:
+    """後台「紀錄」：每個功能平常等多久、最近 200 次呼叫各花在哪。bad＝只看沒回應、排太久、失敗的。"""
+    lo, bads = time.time() - days * 86400, ("silent", "busy", "error")
+    with conn() as c:
+        rows = c.execute("SELECT task, result, queued, first, gap FROM llm_calls WHERE ts>=?", (lo,)).fetchall()
+        recent = c.execute(f"SELECT l.*, {_WHO} who, p.title FROM llm_calls l LEFT JOIN users u ON u.id=l.user_id "
+                           "LEFT JOIN papers p ON p.id=l.paper_id WHERE l.ts>=? AND (? IS NULL OR l.task=?) "
+                           f"AND (? OR l.result IN {bads}) ORDER BY l.ts DESC LIMIT 200", (lo, task, task, not bad)).fetchall()
+
+    def at(xs: list, q: float) -> float | None:  # 第 q 分位；沒有資料回 None
+        xs = sorted(x for x in xs if x is not None)
+        return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else None
+    by: dict[str, list] = {}
+    for r in rows:
+        by.setdefault(r["task"], []).append(r)
+    return {"days": days, "recent": [dict(r) for r in recent], "tasks": sorted(({
+        "task": t, "calls": len(rs), "queued": at([r["queued"] for r in rs], .95), "first": at([r["first"] for r in rs], .5),
+        "first95": at([r["first"] for r in rs], .95), "gap": max((r["gap"] or 0 for r in rs), default=0),
+        **{k: sum(r["result"] == k for r in rs) for k in (*bads, "stopped")}} for t, rs in by.items()), key=lambda x: -x["calls"])}
 
 
 def add_event(ts, level, source, user_id, paper_id, task, message, detail) -> None:
@@ -550,6 +608,7 @@ def delete_user_data(uid: str) -> list[str]:
             c.execute("DELETE FROM workspaces WHERE id=?", (wid,))
         c.execute("DELETE FROM notes WHERE user_id=?", (uid,))
         c.execute("DELETE FROM reading WHERE user_id=?", (uid,))
+        c.execute("UPDATE llm_calls SET user_id=NULL, paper_id=NULL WHERE user_id=?", (uid,))
         c.execute("DELETE FROM users WHERE id=?", (uid,))
     return pids
 
@@ -1061,7 +1120,7 @@ def set_message_ctx(mid: int, ctx: str) -> None:
 
 def list_messages(pid: str, limit: int = 50, ctx: bool = False) -> list[dict]:
     with conn() as c:
-        rows = c.execute(f"SELECT role, content{', ctx' if ctx else ''} FROM messages WHERE paper_id=? "
+        rows = c.execute(f"SELECT id, role, content{', ctx' if ctx else ''} FROM messages WHERE paper_id=? "
                          "ORDER BY id DESC LIMIT ?", (pid, limit)).fetchall()
     return [dict(r) for r in reversed(rows)]
 

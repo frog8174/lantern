@@ -57,6 +57,11 @@ LLM_REASONING = (os.environ.get("LLM_REASONING") or os.environ.get("LLM_EFFORT")
 LLM_CONTEXT_TOKENS = int(os.environ.get("LLM_CONTEXT_TOKENS", "65536"))
 # 同時送給模型的請求上限（自動標註、對照翻譯會並行送）。外部 API 被限流（429）就調小
 LLM_CONCURRENCY = max(1, int(os.environ.get("LLM_CONCURRENCY", "4")))
+# 模型多久沒有動靜就停（秒，docs/timeouts.md）：排隊等位子、等第一個字、兩段回應之間
+LLM_QUEUE_TIMEOUT = float(os.environ.get("LLM_QUEUE_TIMEOUT", "120"))
+LLM_FIRST_TIMEOUT = float(os.environ.get("LLM_FIRST_TIMEOUT", "60"))
+LLM_IDLE_TIMEOUT = float(os.environ.get("LLM_IDLE_TIMEOUT", "30"))
+LLM_HELPER_TIMEOUT = 10.0  # 改寫查詢這種有退路的小工作，整次最多這麼久
 
 # ---- 各元件用哪個模型（留空 = 用 LLM_MODEL）----
 # 環境變數 LLM_MODEL_<元件>，例：LLM_MODEL_TRANSLATE=claude-haiku-5-5。
@@ -121,7 +126,7 @@ BACKUP_HOUR = int(os.environ.get("BACKUP_HOUR", "3"))  # 幾點之後做（伺�
 # ---- 登入 ----
 # password：內建帳密（沒設時用這個：忘了設定也不會變成誰都能進）；local：單人自架免登入；oidc：Keycloak / 外部 SSO
 # dev：測試登入（選使用者、免密碼，cookie 未簽章），只能自己開發用
-VERSION = os.environ.get("APP_VERSION", "0.5.2")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
+VERSION = os.environ.get("APP_VERSION", "0.5.3")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
 AUTH_MODE = os.environ.get("AUTH_MODE", "password").lower()
 LOCAL_USER_ID = os.environ.get("LOCAL_USER_ID", "local")
 LOCAL_USER_NAME = os.environ.get("LOCAL_USER_NAME", "Me")

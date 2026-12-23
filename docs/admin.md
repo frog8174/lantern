@@ -7,6 +7,7 @@
 | 總覽 | 現在有沒有正常運作、哪個功能壞了、有什麼等我處理 |
 | 問題 | 發生什麼事、影響誰、下一步做什麼 |
 | 用量 | 花在哪裡、哪天特別多、為什麼（docs/usage.md） |
+| 紀錄 | 每次模型呼叫排多久、想多久、怎麼結束；哪個功能常常沒回應（docs/timeouts.md） |
 | 模型 | 哪個功能用哪個模型、連不連得上 |
 | 使用者 | 誰在用、停用或刪除、設成管理員（個人版沒有這頁） |
 
@@ -57,6 +58,7 @@
 | GET | `/api/console/pulse?days=1&since=` | 總覽：流量、失敗、時間分布；`since` 之後的新呼叫在 `recent` |
 | GET / PUT | `/api/console/issues` | 問題清單；PUT `{key, until}` 標成處理到 `until`，`until: null` 放回待處理 |
 | GET | `/api/console/usage`、`/usage/export` | 用量與 CSV（docs/usage.md） |
+| GET | `/api/console/calls` | 模型呼叫的時間與結果；`task`、`bad=true` 可以篩（docs/timeouts.md） |
 | GET | `/api/console/find?q=` | 找使用者與論文，各最多 6 筆 |
 | GET | `/api/console/papers/{id}` | 論文診斷；不存在回 404 |
 | GET / PUT | `/api/console/config`、POST `/test-llm` | 模型設定與連線測試 |

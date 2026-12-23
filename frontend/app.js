@@ -78,15 +78,15 @@ async function reach(path, opts) {
     $("#offline").hidden = true;
     return r;
   } catch (e) {
-    $("#offline").hidden = false;
+    if (e.name !== "AbortError") $("#offline").hidden = false;
     throw e;
   }
 }
 
-/** 讀 SSE：伺服器每推一段 data: {"t": "..."}，就呼叫 onText 一次。 */
-async function stream(path, { body, method = "POST" } = {}, onText, onMeta) {
+/** 讀 SSE：伺服器每推一段 data: {"t": "..."}，就呼叫 onText 一次。onWait("queue"｜"model")：開始排隊、輪到了。 */
+async function stream(path, { body, method = "POST", signal, onWait } = {}, onText, onMeta) {
   const r = await reach(path, {
-    method, headers: body ? { "Content-Type": "application/json" } : {},
+    method, signal, headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -104,12 +104,13 @@ async function stream(path, { body, method = "POST" } = {}, onText, onMeta) {
       if (line === "[DONE]") return full;
       const msg = JSON.parse(line);
       if (msg.error) throw new Error(msg.error);
+      if (msg.wait) { onWait?.(msg.wait); continue; }
       if (msg.t === undefined) { onMeta?.(msg); continue; }
       full += msg.t;
       onText(full, msg.t);
     }
   }
-  return full;
+  throw new Error("連線中斷");  // 寫完一定有 [DONE]
 }
 
 /* ---------------- Markdown + LaTeX 顯示 ---------------- */
@@ -336,6 +337,7 @@ async function openPaper(id) {
   loadSideList().catch(() => {});
   loadNote(id);
   S.annotations = await api(`/api/papers/${id}/annotations`);
+  S.trCtl?.abort();  // 上一篇還在翻的那頁
   S.tr = {}; S.amap = {}; S.trQueue = []; S.figures = []; S.refs = [];
   api(`/api/papers/${id}/figures`).then((f) => { S.figures = f; }).catch(() => {});
   api(`/api/papers/${id}/references`).then((r) => { S.refs = r; renderRefs(); }).catch(() => {});
@@ -1401,23 +1403,55 @@ function placeFloating(el, anchor, width) {
   }
 }
 
-function closeAiCard() { card.hidden = true; cardJob++; }
+function closeAiCard() { card.hidden = true; cardJob++; stopCard(); }
+const stopCard = () => $$(".ans", card).forEach((a) => a.stop?.());  // 沒人看了就別再寫，把模型讓給別人
 
-/** 串流一段回答到 target，回傳完整文字；失敗就在 target 顯示錯誤並回傳 null。 */
-// wait：第一段文字出來前，在 target 裡放多大的推石（0 = 不放）
-async function streamInto(target, url, body, method = "POST", wait = 0, onMeta) {
+/** 回答下面的一行：在等什麼、停止。字出來以後只剩停止；一下就好的不顯示。 */
+function runBar(target, size, label, onStop, follow) {
+  const b = document.createElement("div");
+  b.className = "runbar";
+  b.innerHTML = `<span class="sis-line">${size ? sisyphus("push", size) : ""}<span class="muted small" role="status">${label}</span></span><button type="button" class="small">停止</button>`;
+  $("button", b).onclick = onStop;
+  const line = $(".sis-line", b), say = (t) => { $("[role=status]", b).textContent = t; };
+  const show = setTimeout(() => { target.after(b); follow?.(); }, 400);
+  let slow;
+  const think = () => { slow = setTimeout(() => say("模型還在想…"), 10000); };
+  think();
+  return {
+    wait(w) { clearTimeout(slow); if (w === "queue") say("排隊中，輪到你就開始"); else { say(label); think(); } },
+    writing() { clearTimeout(slow); line.remove(); },
+    end() { clearTimeout(slow); clearTimeout(show); b.remove(); },
+  };
+}
+
+/**
+ * 串流一段回答到 target，回傳完整文字；停掉或失敗回 null，寫好的字留著。
+ * wait：第一段文字出來前放多大的推石（0 = 不放）；draw：怎麼畫；again：按「再試一次」時做什麼；follow：下面多出東西時怎麼捲。target.stop() 可以從外面停。
+ */
+async function streamInto(target, url, body, { method = "POST", wait = 0, onMeta, draw = renderMD, label = "回答中…", again, follow } = {}) {
+  const ctl = new AbortController(), bar = runBar(target, wait, label, () => ctl.abort(), follow);
+  let got = "";
+  target.stop = () => ctl.abort();
   target.classList.add("cursor");
-  const stop = wait ? pushLater((w) => target.append(w), wait, "回答中…") : () => {};
+  target.setAttribute("aria-busy", "true");  // 串完才念出整段，不要一個字一個字報
   try {
-    const full = await stream(url, { body, method }, (t) => { stop(); renderMD(target, t); }, onMeta);
-    renderMD(target, full);
+    const full = await stream(url, { body, method, signal: ctl.signal, onWait: bar.wait }, (t) => { got = t; bar.writing(); draw(target, t); }, onMeta);
+    draw(target, full);
     return full;
   } catch (e) {
-    target.innerHTML = `<span class="err">${escapeHTML(e.message)}</span>`;
+    const p = document.createElement("p"), stopped = e.name === "AbortError";
+    p.className = "cut small";
+    p.setAttribute("role", "status");
+    p.innerHTML = `<span class="${stopped ? "muted" : "err"}">${stopped ? "已停止" : escapeHTML(e.message)}</span>${again ? '<button type="button" class="small">再試一次</button>' : ""}`;
+    if (again) $("button", p).onclick = again;
+    got ? draw(target, got) : target.replaceChildren();
+    target.append(p);
+    follow?.();
     return null;
   } finally {
-    stop();
+    bar.end();
     target.classList.remove("cursor");
+    target.removeAttribute("aria-busy");
   }
 }
 
@@ -1434,7 +1468,8 @@ const qa = (q, a) => (q ? `**問：** ${q}\n\n${a}` : a);
  */
 async function aiCard({ title, anchor, quote = "", url, body, method = "POST", question = "", save = null,
                         followup = null, html = null, prior = null, annId = null }) {
-  const job = ++cardJob;
+  const job = ++cardJob, args = arguments[0];
+  stopCard();
   card.hidden = false;
   $(".atitle", card).textContent = title;
   const bodyEl = $(".abody", card);
@@ -1449,7 +1484,7 @@ async function aiCard({ title, anchor, quote = "", url, body, method = "POST", q
   out.className = "ans";
   bodyEl.appendChild(out);
   if (prior) { renderMD(out, prior); $("textarea", $(".afollow", card)).focus(); return; }
-  const full = await streamInto(out, url, body, method);
+  const full = await streamInto(out, url, body, { method, again: () => aiCard(args) });
   if (job !== cardJob) return;
   // 回答第一行若是「## 標題」，拿來當卡片標題（Moonlight 的 "Understanding …"）
   const h = full && full.match(/^\s*##\s*(.+)/);
@@ -1472,11 +1507,12 @@ $(".afollow", card).addEventListener("submit", async (e) => {
   const { url, body } = card.followup(q, card.thread);
   const bodyEl = $(".abody", card);
   bodyEl.insertAdjacentHTML("beforeend", `<div class="fq">${escapeHTML(q)}</div>`);
+  const asked = bodyEl.lastElementChild;
   const out = document.createElement("div");
   out.className = "ans";
   bodyEl.appendChild(out);
   out.scrollIntoView({ block: "end" });
-  const full = await streamInto(out, url, body);
+  const full = await streamInto(out, url, body, { again: () => { asked.remove(); out.remove(); input.value = q; e.target.requestSubmit(); } });
   if (!full || job !== cardJob) return;
   // 追問也存回解釋紀錄，之後關掉卡片還能從「標註」分頁接續
   card.thread = `${card.thread}\n\n---\n\n${qa(q, full)}`;
@@ -1747,7 +1783,8 @@ async function showCite(items, at) {
       }
       if (kk === "why") {
         e.target.disabled = true;
-        await streamInto($(".why", div), `/api/papers/${S.paper.id}/reference/${encodeURIComponent(r.num)}/why`, null, "GET");
+        const why = () => streamInto($(".why", div), `/api/papers/${S.paper.id}/reference/${encodeURIComponent(r.num)}/why`, null, { method: "GET", again: why });
+        await why();
       }
     });
     c.appendChild(div);
@@ -1914,10 +1951,10 @@ async function pumpTranslation() {
   if (S.trBusy || !S.trQueue.length || S.trMode === "off") return;
   S.trBusy = true;
   const page = S.trQueue.shift(), pid = S.paper.id;
-  const blocks = [];
+  const blocks = [], ctl = S.trCtl = new AbortController();
   try {
-    await stream(`/api/papers/${pid}/translate-blocks`, { body: { page } }, (_full, piece) => {
-      if (S.paper?.id !== pid) return;  // 翻到一半換了論文
+    await stream(`/api/papers/${pid}/translate-blocks`, { body: { page }, signal: ctl.signal }, (_full, piece) => {
+      if (S.paper?.id !== pid) return ctl.abort();  // 翻到一半換了論文
       const ev = JSON.parse(piece);
       if (ev.blocks) { blocks.push(...ev.blocks); S.tr[page] = blocks; drawTranslation(page); }
       else if (ev.error) throw new Error(ev.error);
@@ -1928,11 +1965,14 @@ async function pumpTranslation() {
     if (S.paper?.id === pid) loadAlignMap(page).then(() => S.annotations
       .filter((x) => x.page === page && (x.kind === "user" || AUTO[x.kind]) && !x.align).forEach(alignHighlight));
   } catch (e) {
-    delete S.tr[page];
-    const pg = S.pages[page];
-    if (pg) for (const host of [pg.el, pg.twin]) {
-      const layer = trLayer(host);
-      layer.innerHTML = `<div class="trErr">第 ${page + 1} 頁翻譯失敗：${escapeHTML(e.message)}</div>`;
+    const pg = S.paper?.id === pid && e.name !== "AbortError" && S.pages[page];
+    if (pg) {
+      delete S.tr[page];
+      for (const host of [pg.el, pg.twin]) {
+        const layer = trLayer(host);
+        layer.innerHTML = `<div class="trErr">第 ${page + 1} 頁翻譯失敗：${escapeHTML(e.message)} <button type="button" class="link">再試一次</button></div>`;
+        $("button", layer).onclick = () => { layer.innerHTML = ""; queueTranslation(page, true); };
+      }
     }
   }
   S.trBusy = false;
@@ -2422,19 +2462,12 @@ $("#nbDraft").onclick = async () => {
   $("#nbInsert").disabled = true;
   btn.disabled = true;
   out.innerHTML = "";
-  const stop = pushLater((w) => out.append(w), 32, "擬稿中…");
-  try {
-    NB.draft = await stream(`/api/papers/${pid}/note/draft`, {}, (t) => { stop(); renderWiki(out, t); });
-    if (S.paper?.id === pid) { renderWiki(out, NB.draft); $("#nbInsert").disabled = !NB.draft; }
-  } catch (e) {
-    out.innerHTML = `<span class="err">擬稿失敗：${escapeHTML(e.message)}</span>`;
-  } finally {
-    stop();
-    btn.disabled = false;
-  }
+  NB.draft = await streamInto(out, `/api/papers/${pid}/note/draft`, null, { wait: 32, draw: renderWiki, label: "擬稿中…", again: () => btn.click() });
+  if (S.paper?.id === pid) $("#nbInsert").disabled = !NB.draft;
+  btn.disabled = false;
 };
 $("#nbInsert").onclick = () => { insertIntoNote(NB.draft || ""); $("#nbDraftBox").hidden = true; };
-$("#nbDraftClose").onclick = () => { $("#nbDraftBox").hidden = true; };
+$("#nbDraftClose").onclick = () => { $("#nbDraftBox").hidden = true; $("#nbDraftOut").stop?.(); };
 
 /** 匯出 .md（Obsidian 友善）：YAML frontmatter + 引用標記換成可點回 Lantern 的網址 #<pid>/p<n>/<aid>。 */
 $("#nbExport").onclick = async () => {
@@ -2761,9 +2794,7 @@ async function runSummary(refresh) {
   btn.disabled = true;
   btn.textContent = "產生中…";
   $("#gist").classList.add("has", "open");
-  const stop = pushLater((w) => btn.parentElement.prepend(w));
-  const ok = await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, "GET");
-  stop();
+  const ok = await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, { method: "GET", wait: 32, label: "產生中…", again: () => runSummary(refresh) });
   btn.disabled = false;
   btn.textContent = label;
   showGist(true);
@@ -2872,7 +2903,7 @@ async function loadChat() {
 function addMsg(role, text, scroll = true) {
   const d = document.createElement("div");
   d.className = `msg ${role}`;
-  if (role === "user") d.textContent = text; else { renderMD(d, text); addCopy(d, text); }
+  if (role === "user") d.textContent = text; else { renderMD(d, text); if (text) addCopy(d, text); }
   $("#chatOut").appendChild(d);
   if (scroll) d.scrollIntoView({ block: "end" });
   return d;
@@ -2907,10 +2938,10 @@ async function sendChat(q) {
   S.chatBusy = true;
   $(".suggest", $("#chatOut"))?.remove();
   $("#tab-read").classList.remove("quiet");
-  addMsg("user", q);
-  const d = addMsg("assistant", "");
+  const u = addMsg("user", q), d = addMsg("assistant", "");
   let meta;
-  const full = await streamInto(d, `/api/papers/${S.paper.id}/chat`, { question: q, page: S.current }, "POST", 32, (m) => { meta = m; });
+  const full = await streamInto(d, `/api/papers/${S.paper.id}/chat`, { question: q, page: S.current }, { wait: 32, onMeta: (m) => { meta = m; }, follow: () => $("#chatOut").lastElementChild.scrollIntoView({ block: "end" }),
+    again: () => { if (!S.chatBusy) { u.remove(); d.remove(); sendChat(q); } } });
   if (full) { addCopy(d, full); addReceipt(d, meta); }
   d.scrollIntoView({ block: "end" });
   S.chatBusy = false;
@@ -3564,12 +3595,17 @@ function askWikiAI(p) {
     const want = input.value.trim();
     if (!want) return;
     box.innerHTML = `<p class="waiwait" role="status">${sisyphus("push", 32)}<span>改寫中…通常不到一分鐘</span><button type="button" class="link">不等了</button></p>`;
-    const wait = box.firstChild;
-    $("button", wait).onclick = () => { box.innerHTML = ""; };
+    const wait = box.firstChild, ctl = new AbortController();
+    $("button", wait).onclick = () => { box.innerHTML = ""; ctl.abort(); };
+    const onWait = (w) => { $("span:not([class])", wait).textContent = w === "queue" ? "排隊中，輪到你就開始" : "改寫中…通常不到一分鐘"; };
     try {
-      const md = (await stream(wikiURL(p, "/revise"), { body: { instruction: want } }, () => {})).replace(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)```\s*$/, "$1");
+      const md = (await stream(wikiURL(p, "/revise"), { body: { instruction: want }, signal: ctl.signal, onWait }, () => {})).replace(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)```\s*$/, "$1");
       if (wait.isConnected) showWikiDiff(p, noTitle(md, {}).trim(), want);  // 換頁、開始編輯或按了不等：結果就不要了
-    } catch (err) { if (wait.isConnected) box.innerHTML = `<p class="err">沒有改成：${escapeHTML(err.message)}</p>`; }
+    } catch (err) {
+      if (!wait.isConnected) return;
+      box.replaceChildren(f);  // 想怎麼改還留在框裡，直接再按一次
+      f.insertAdjacentHTML("beforeend", `<p class="err small" role="alert">沒有改成：${escapeHTML(err.message)}</p>`);
+    }
   };
 }
 /** 一段一段比：沒變的照舊，刪掉的淡掉加刪除線，新的有底色。 */
@@ -3706,15 +3742,17 @@ function restoreAsk() {
   drawAskPapers();
 }
 
+let askLoading = false;  // 紀錄還沒載完就先別送：載完會重畫，新問題會不見
 async function loadAsk() {
   const ws = curWs, out = $("#askOut");
   let msgs, w;
+  askLoading = true;
   try {
     [msgs, w] = await Promise.all([api(`/api/workspaces/${ws.id}/ask`), api(`/api/workspaces/${ws.id}/wiki`)]);
   } catch (e) {
     out.innerHTML = `<p class="cards-empty err">讀不到問答紀錄：${escapeHTML(e.message)}</p>`;
     return;
-  }
+  } finally { askLoading = false; }
   if (curWs?.id !== ws.id) return;
   out.innerHTML = "";
   restoreAsk();
@@ -3776,36 +3814,26 @@ function addSave(d, question, answer) {
   d.appendChild(f);
 }
 
-async function sendAsk(q) {
+async function sendAsk(q, papers = askPapers()) {
   const ws = curWs;
   askBusy = true;
   $("#askClear").hidden = false;
-  const papers = askPapers(), head = addAsk("user", q, "", null, papers);
-  head.scrollIntoView({ block: "start", behavior: "smooth" });
+  const head = addAsk("user", q, "", null, papers);
+  const follow = () => head.scrollIntoView({ block: "start", behavior: "smooth" });
+  follow();
   const d = addAsk("assistant", ""), body = d.firstChild;
-  body.classList.add("cursor");
-  body.setAttribute("aria-busy", "true");  // 串完才念出整段，不要一個字一個字報
-  const stop = pushLater((w) => body.append(w), 32, "回答中…");
-  try {
-    const full = await stream(`/api/workspaces/${ws.id}/ask`, { body: { question: q, papers } }, (t) => { stop(); renderCited(body, t); });
-    renderCited(body, full);
-    addSave(d, q, full);
-    // 串流不回編號：串完再查一次，拿最新那則問題的 id，這題才能單獨刪
-    const last = (await api(`/api/workspaces/${ws.id}/ask`)).findLast((m) => m.role === "user");
-    if (last) head.parentElement.dataset.id = last.id;
-  } catch (e) {
-    body.innerHTML = `<span class="err">${escapeHTML(e.message)}</span>`;
-  } finally {
-    stop();
-    body.classList.remove("cursor");
-    body.removeAttribute("aria-busy");
-    askBusy = false;
-  }
+  const full = await streamInto(body, `/api/workspaces/${ws.id}/ask`, { question: q, papers }, { wait: 32, draw: renderCited, follow,
+    again: () => { if (!askBusy) { head.parentElement.remove(); sendAsk(q, papers); } } });
+  if (full) addSave(d, q, full);
+  askBusy = false;
+  // 串流不回編號：再查一次，拿最新那則問題的 id，這題才能單獨刪（沒答完的也可以）
+  const last = await api(`/api/workspaces/${ws.id}/ask`).then((ms) => ms.findLast((m) => m.role === "user"), () => null);
+  if (last) head.parentElement.dataset.id = last.id;
 }
 $("#qaForm").onsubmit = (e) => {
   e.preventDefault();
   const q = $("#qaInput").value.trim();
-  if (!q || askBusy) return;
+  if (!q || askBusy || askLoading) return;
   $("#qaInput").value = "";
   sendAsk(q);
 };

@@ -227,6 +227,12 @@ def console_events(_: auth.AdminUid, days: int = 7, user: str = "", paper: str =
     return db.list_events(max(1, min(days, 365)), user or None, paper or None, level or None, limit=200)
 
 
+@router.get("/calls")
+def console_calls(_: auth.AdminUid, days: int = 1, task: str = "", bad: bool = False):
+    return db.calls(max(1, min(days, 30)), task or None, bad) | {
+        "limits": {"queue": config.LLM_QUEUE_TIMEOUT, "first": config.LLM_FIRST_TIMEOUT, "idle": config.LLM_IDLE_TIMEOUT, "helper": config.LLM_HELPER_TIMEOUT}}
+
+
 class IssueIn(BaseModel):
     key: str = Field(min_length=1, max_length=40)
     until: float | None = None  # 處理到這個時間為止；None＝放回待處理

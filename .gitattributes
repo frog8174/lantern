@@ -2,6 +2,8 @@
 .claude/ export-ignore
 .agents/ export-ignore
 graphify-out/ export-ignore
+eval/results/raw/ export-ignore
+.github/README.md export-ignore
 CLAUDE.md export-ignore
 skills-lock.json export-ignore
 # 打包好的外部程式：一個位元都不要動

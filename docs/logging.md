@@ -12,7 +12,8 @@
 - `msg`：訊息內容；
 - `user`、`paper`：知道是誰、哪篇論文時才有，從 `llm.usage_ctx` 取得；
 - `task`：LLM 功能名稱。`llm.stream_chat` 失敗時會標在例外上，日誌從那裡讀；後台靠它知道是哪個功能壞了；
-- `exc`：有例外時附上 traceback。
+- `exc`：有例外時附上 traceback；
+- 模型呼叫（`lantern.model`）和解析 PDF（`lantern.ingest`）另外帶時間和結果，見 docs/timeouts.md。
 
 ```sh
 kubectl -n lantern logs deploy/lantern | jq -c 'select(.level=="ERROR")'           # 只看錯誤
@@ -28,9 +29,9 @@ WARNING 以上的日誌另外寫進 SQLite 的 `events` 表，Pod 重啟後還�
 - `source`：logger 名稱；
 - `user_id`、`paper_id`、`task`；
 - `message`；
-- `detail`：traceback，沒有例外時是 NULL。
+- `detail`：traceback；逾時則是具體的經過（docs/timeouts.md）。都沒有時是 NULL。
 
-每次啟動時，`db.init()` 會刪掉超過 `EVENTS_KEEP_DAYS` 天的資料，預設 30 天。資料庫寫入失敗時只會印到 stderr，不會影響原本的請求。
+每次啟動和寫入時，會刪掉超過 `EVENTS_KEEP_DAYS` 天的資料，預設 30 天。資料庫寫入失敗時只會印到 stderr，不會影響原本的請求。
 
 ```sh
 kubectl -n lantern exec deploy/lantern -- sqlite3 /data/app.db \
@@ -41,7 +42,7 @@ kubectl -n lantern exec deploy/lantern -- sqlite3 /data/app.db \
 | logger | 什麼時候 | 等級 |
 |---|---|---|
 | `lantern.http` | 沒接住的例外，回應 500 `{"detail": "internal error"}` | ERROR + traceback |
-| `lantern.sse` | 串流回答失敗，前端也會看到錯誤 | ERROR + traceback |
+| `lantern.sse` | 串流回答失敗，前端也會看到錯誤 | ERROR + traceback（模型沒有回應、排隊太久不附） |
 | `lantern.wiki` | 背景 wiki 更新失敗 | ERROR + traceback |
 | `lantern.backup` | 自動備份失敗、資料磁碟快滿（docs/backup.md） | ERROR |
 | `lantern.retrieval`、`lantern.chat` | embedding、改寫、rerank 失敗，已改用退路 | WARNING |
