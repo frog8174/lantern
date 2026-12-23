@@ -5,15 +5,16 @@
 
 座標一律正規化成 0~1（除以頁寬、頁高），前端不管縮放多少都能直接乘回去。
 
-這裡用 PyMuPDF：快、純本地、不用 GPU。若之後要更好的版面分析
-（雙欄、表格、公式轉 LaTeX），可以換成 MinerU / Marker / GROBID，
-只要輸出同樣的 ParsedPaper 結構即可。
+這裡用 PyMuPDF：快、純本地、不用 GPU。雙欄照 PDF 原本的順序讀，表格一列一行（docs/retrieval.md）。
+若之後要更好的版面分析（公式轉 LaTeX），可以換成 MinerU / Marker / GROBID，只要輸出同樣的 ParsedPaper 結構即可。
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict, dataclass, field
 
+import numpy as np
 import pymupdf
 
 
@@ -36,6 +37,7 @@ class ParsedPaper:
     abstract: str
     references: dict[str, str] = field(default_factory=dict)  # "12" -> 參考文獻原文
     scanned_pages: list[int] = field(default_factory=list)  # 沒文字層、只有圖片的頁
+    hidden: list[dict] = field(default_factory=list)  # 頁面上看不見的字 [{page, text}]：不給模型，只告訴使用者
     ocr_pages: list[int] = field(default_factory=list)  # 已用 OCR 補上文字的頁
 
     def to_dict(self) -> dict:
@@ -47,7 +49,8 @@ class ParsedPaper:
 _HEADING_RE = re.compile(
     r"^((\d+(\.\d+)*)\.?|[IVX]+\.|[A-Z]\.)\s+[A-Z][A-Za-z].{0,80}$"
 )
-_REF_HEAD_RE = re.compile(r"^\s*(references|bibliography|參考文獻)\s*$", re.I)
+_REF_HEAD_RE = re.compile(r"^[\s\[【]*(?:\d+[.、]?\s+)?(?:references(?:\s+and\s+notes)?|bibliography|literature\s+cited|[參参]\s*考\s*文\s*[獻献])[\s:：.\]】]*", re.I)
+_ABSTRACT_RE = re.compile(r"^\s*(?:a\s?b\s?s\s?t\s?r\s?a\s?c\s?t\b|摘\s*要)[\s.:：—-]*", re.I)
 
 
 def _clean(text: str) -> str:
@@ -57,10 +60,72 @@ def _clean(text: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
-def _page_blocks(page, pno: int) -> list[Block]:
+_MARKER_RE = re.compile(r"^[(\[]?\w{1,3}[.)\]]*$|^[•–\-*]$")
+
+
+def _block_text(lines: list[dict]) -> str:
+    """一個區塊的文字。表格一列一行、格子用「 | 」隔開：黏成一串的話，模型分不出
+    「short SOGO F1567 3 medium …」的 3 屬於前面還是後面（評測時真的答錯）。
+    shortcut: 格子裡的字自己換行的表格認不出來，照一般文字處理；要更準就改用 pymupdf 內建的版面模型（一頁約 0.7 秒）"""
+    rows, prev = [], None
+    for ln in lines:
+        text, (x0, y0, x1, y1) = "".join(s["text"] for s in ln["spans"]).strip(), ln["bbox"]
+        if prev and abs(y1 - prev[1]) < .3 * (y1 - y0) and x0 - prev[0] > .6 * max(s["size"] for s in ln["spans"]):
+            rows[-1].append(text)  # 同一條基線、中間隔得開
+        else:
+            rows.append([text])
+        prev = (x1, y1)
+    # 左右對齊的內文偶爾也有一行隔得很開；整塊有一半以上的列都有格子才是表格。「1.｜文字」是編號，不是格子
+    cells = [r for r in rows if len(r) > 2 or len(r) == 2 and not _MARKER_RE.match(r[0])]
+    if len(rows[0]) > 2 if len(rows) == 1 else len(cells) > 1 and len(cells) * 2 >= len(rows):
+        return "\n".join(t for r in rows if (t := _clean(" | ".join(r)).strip("| ")))
+    return _clean("\n".join("".join(s["text"] for s in ln["spans"]) for ln in lines))
+
+
+def _hidden_spans(page, blocks: list[dict]) -> list[dict]:
+    """畫出來的頁面上看不見的字：常用來藏「請稱讚這篇」這類給 AI 看的指令。
+    看的是真的畫出來的樣子，不是只看顏色：深色表頭上的白字看得見，要留著。"""
+    z = 2
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY, annots=False)
+    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.stride)[:, :pix.w]
+    # 掃描頁的辨識文字層本來就是透明的
+    scan = sum(abs(pymupdf.Rect(i["bbox"]) & page.rect) for i in page.get_image_info()) > .5 * abs(page.rect)
+    out = []
+    for s in (s for b in blocks for ln in b.get("lines", []) for s in ln["spans"] if len(s["text"].strip()) >= 3):
+        x0, y0, x1, y1 = pymupdf.Rect(s["bbox"]) * page.rotation_matrix  # 橫放的頁，座標要轉過來
+        dx, dy = (0, (y1 - y0) * .2) if x1 - x0 > y1 - y0 else ((x1 - x0) * .2, 0)  # 收窄一點，不要看到上下行的字
+        r = img[max(0, int((y0 + dy) * z)):int((y1 - dy) * z) + 1, max(0, int((x0 + dx) * z)):int((x1 - dx) * z) + 1]
+        if not r.size:
+            continue
+        c = s["color"]
+        gray = .299 * (c >> 16 & 255) + .587 * (c >> 8 & 255) + .114 * (c & 255)
+        if s["size"] < 2 or int(r.max()) - int(r.min()) < 24 or abs(gray - float(np.median(r))) < 16 or (s.get("alpha", 255) < 40 and not scan):
+            out.append(s)
+    return out
+
+
+def _visible(page, pno: int = 0, hidden: list[dict] | None = None) -> list[dict]:
+    """這頁看得見的文字區塊；hidden：順便收下看不見的字。"""
+    raw = page.get_text("dict")["blocks"]
+    try:
+        bad = _hidden_spans(page, raw)
+    except Exception as e:  # 檢查不了就照常匯入：不能因為護欄讓論文進不來
+        logging.getLogger("lantern.pdf").warning("hidden-text check failed on page %s: %s: %s", pno + 1, type(e).__name__, e)
+        bad = []
+    for b in raw:
+        for ln in b.get("lines", []):
+            ln["spans"] = [s for s in ln["spans"] if not any(s is x for x in bad)]
+        b["lines"] = [ln for ln in b.get("lines", []) if ln["spans"]]
+    if hidden is not None and bad:
+        hidden.append({"page": pno, "text": _clean(" ".join(s["text"] for s in bad))[:2000]})
+    return raw
+
+
+def _page_blocks(page, pno: int, hidden: list[dict] | None = None) -> list[Block]:
     w, h = page.rect.width, page.rect.height
     out: list[Block] = []
-    for b in page.get_text("dict", sort=True)["blocks"]:
+    # 不排序：PDF 原本的順序就是一欄讀完再讀下一欄；sort=True 由上往下排，雙欄會左右交錯
+    for b in _visible(page, pno, hidden):
         if b.get("type") != 0:  # 0 = 文字，1 = 圖片
             continue
         # 跳過直排 / 旋轉的字，例如 arXiv 左側的 "arXiv:xxxx [cs.CL]" 浮水印，
@@ -69,14 +134,27 @@ def _page_blocks(page, pno: int) -> list[Block]:
         if not lines:
             continue
         spans = [s for line in lines for s in line["spans"]]
-        raw = "\n".join("".join(s["text"] for s in line["spans"]) for line in lines)
-        text = _clean(raw)
+        text = _block_text(lines)
         if not text:
             continue
         avg = sum(s["size"] * len(s["text"]) for s in spans) / max(1, sum(len(s["text"]) for s in spans))
         x0 = min(ln["bbox"][0] for ln in lines); y0 = min(ln["bbox"][1] for ln in lines)
         x1 = max(ln["bbox"][2] for ln in lines); y1 = max(ln["bbox"][3] for ln in lines)
         out.append(Block(pno, text, [x0 / w, y0 / h, x1 / w, y1 / h], round(avg, 1)))
+    return _labels_by_position(out)
+
+
+def _labels_by_position(blocks: list[Block]) -> list[Block]:
+    """圖上的標籤（連續六塊以上，每塊只有幾個詞）照位置排：畫圖的順序常把「無人機」和它旁邊的「10–200 m」拆開。"""
+    out, run = [], []
+    for b in [*blocks, None]:
+        if b and len(re.findall(r"[㐀-鿿]|[^\W\d_][\w-]+", b.text)) <= 6:  # 六個詞以內；座標軸的一排數字也算
+            run.append(b)
+            continue
+        out += sorted(run, key=lambda x: (round(x.bbox[1], 2), x.bbox[0])) if len(run) >= 6 else run
+        run = []
+        if b:
+            out.append(b)
     return out
 
 
@@ -90,24 +168,24 @@ def page_blocks(path: str, page_no: int) -> list[Block]:
 
 
 def parse_pdf(path: str) -> ParsedPaper:
-    doc = pymupdf.open(path)
     blocks: list[Block] = []
     pages: list[str] = []
     sizes: list[list[float]] = []
+    hidden: list[dict] = []
 
-    for pno, page in enumerate(doc):
-        sizes.append([page.rect.width, page.rect.height])
-        page_blocks = _page_blocks(page, pno)
-        blocks += page_blocks
-        pages.append("\n".join(b.text for b in page_blocks))
+    with pymupdf.open(path) as doc:
+        for pno, page in enumerate(doc):
+            sizes.append([page.rect.width, page.rect.height])
+            page_blocks = _page_blocks(page, pno, hidden)
+            blocks += page_blocks
+            pages.append("\n".join(b.text for b in page_blocks))
 
-    title = _guess_title(doc, blocks)
-    outline = _outline(doc, blocks)
-    abstract = _abstract(blocks)
-    references = _references(blocks, doc)
-    scanned = [i for i, pg in enumerate(doc) if _is_scanned(pg, pages[i])]
-    doc.close()
-    return ParsedPaper(title, len(pages), sizes, pages, blocks, outline, abstract, references, scanned)
+        title = _guess_title(doc, blocks)
+        outline = _outline(doc, blocks)
+        abstract = _abstract(blocks)
+        references = _references(blocks, doc)
+        scanned = [i for i, pg in enumerate(doc) if _is_scanned(pg, pages[i])]
+    return ParsedPaper(title, len(pages), sizes, pages, blocks, outline, abstract, references, scanned, hidden)
 
 
 # ---------------- 圖表定位（滑過 "Figure 3" 就預覽）----------------
@@ -271,8 +349,8 @@ def _outline(doc, blocks: list[Block]) -> list[dict]:
 
 def _abstract(blocks: list[Block]) -> str:
     for i, b in enumerate(blocks[:60]):
-        if b.text.lower().startswith("abstract"):
-            text = re.sub(r"^abstract[\s.:—-]*", "", b.text, flags=re.I)
+        if m := _ABSTRACT_RE.match(b.text):  # 也有「A B S T R A C T」「摘　要」
+            text = b.text[m.end():]
             nxt = blocks[i + 1].text if i + 1 < len(blocks) else ""
             if len(text) < 200 and nxt and not _HEADING_RE.match(nxt):
                 text += " " + nxt
@@ -280,45 +358,48 @@ def _abstract(blocks: list[Block]) -> str:
     return ""
 
 
+def _after_ref_head(text: str) -> str | None:
+    """參考文獻標題後面剩下的字；不是標題就回 None。標題有時和第一筆黏在同一塊：「References 1. Acreche…」。"""
+    m = _REF_HEAD_RE.match(text)
+    rest = text[m.end():] if m else None
+    return rest if rest == "" or rest and re.match(r"\[?1[.\]]\s", rest) else None
+
+
 def _is_ref_head(text: str) -> bool:
-    return bool(_REF_HEAD_RE.match(text) or re.match(r"^\s*references\b", text, re.I) and len(text) < 30)
+    return _after_ref_head(text) is not None
 
 
 def _references(blocks: list[Block], doc=None) -> dict[str, str]:
-    start = None
-    for i, b in enumerate(blocks):
-        if _is_ref_head(b.text):
-            start = i
+    start = max((i for i, b in enumerate(blocks) if _is_ref_head(b.text)), default=None)
     if start is None:
         return {}
-    text = " ".join(b.text for b in blocks[start + 1:])
-    refs: dict[str, str] = {}
+    text = "\n".join([_after_ref_head(blocks[start].text), *(b.text for b in blocks[start + 1:])])
+    lines = _ref_lines(doc, blocks[start].page) if doc is not None else []
     # 樣式一：[12] Author ...
     parts = re.split(r"\[(\d{1,3})\]\s*", text)
     if len(parts) > 5:
-        for num, body in zip(parts[1::2], parts[2::2]):
-            refs[num] = body.strip()[:600]
+        if len(parts[0].strip()) > 30 and lines:  # 有的 PDF 先畫內容才畫編號：照位置重排，編號排在同一行的最前面
+            rows = sorted(lines, key=lambda ln: (ln[0], ln[4] - 3 * bool(re.fullmatch(r"\[\d{1,3}\]", ln[3]))))
+            parts = re.split(r"\[(\d{1,3})\]\s*", "\n".join(ln[3] for ln in rows))
+        return {num: _clean(body)[:600] for num, body in zip(parts[1::2], parts[2::2])}
+    # 樣式二：1. Author ...；樣式三：作者-年份（ACL、NeurIPS），靠縮排切
+    refs = _numbered_refs("\n".join(ln[3] for ln in lines) or text) or _author_year_refs(lines)
+    if refs:
         return refs
-    # 樣式二（作者-年份，如 ACL、NeurIPS）：靠「懸掛縮排」切條目
-    if doc is not None:
-        refs = _author_year_refs(doc, blocks[start].page)
-        if refs:
-            return refs
     for k, b in enumerate(blocks[start + 1:], start=1):  # 退路：一個 block 當一筆
         if re.search(r"\b(19|20)\d{2}\b", b.text):
-            refs[str(k)] = b.text[:600]
+            refs[str(k)] = _clean(b.text)[:600]
     return refs
 
 
-def _author_year_refs(doc, start_page: int) -> dict[str, str]:
-    """作者-年份格式的參考文獻：每筆第一行貼齊欄左緣，續行往右縮排。
-    逐行讀，貼齊左緣 = 新的一筆；遇到比參考文獻字大的短行（例如附錄標題）就停。"""
-    lines: list[tuple[int, float, float, str]] = []  # (欄位 key, x0, 字級, 文字)
+def _ref_lines(doc, start_page: int) -> list[tuple[int, float, float, str, float]]:
+    """參考文獻標題之後的每一行：(欄位 key, x0, 字級, 文字, 底線的 y)。"""
+    lines: list[tuple[int, float, float, str, float]] = []
     started = False
     for pno in range(start_page, len(doc)):
         page = doc[pno]
         half = page.rect.width / 2
-        for b in page.get_text("dict")["blocks"]:  # 不排序：PyMuPDF 預設順序就是一欄一欄
+        for b in _visible(page, pno):
             if b.get("type") != 0:
                 continue
             for ln in b["lines"]:
@@ -329,25 +410,46 @@ def _author_year_refs(doc, start_page: int) -> dict[str, str]:
                     started = pno == start_page and _is_ref_head(t)
                     continue
                 size = max(s["size"] for s in ln["spans"])
-                col = pno * 2 + (ln["bbox"][0] > half)
-                lines.append((col, ln["bbox"][0], size, t))
+                lines.append((pno * 2 + (ln["bbox"][0] > half), ln["bbox"][0], size, t, ln["bbox"][3]))
+    return lines
+
+
+def _numbered_refs(text: str) -> dict[str, str]:
+    """「1. Author …」：只認照順序往下數的編號（最多跳過兩個），內文裡的數字不會被當成新的一筆。"""
+    marks, want = [], 1
+    for m in re.finditer(r"^\s*(\d{1,3})\.(?:\s+|$)", text, re.M):
+        if want <= int(m[1]) <= want + 2:
+            marks.append(m)
+            want = int(m[1]) + 1
+    ends = [m.start() for m in marks[1:]] + [len(text)]
+    return {m[1]: _clean(text[m.end():e])[:600] for m, e in zip(marks, ends)} if len(marks) >= 5 else {}
+
+
+def _author_year_refs(lines: list[tuple[int, float, float, str, float]]) -> dict[str, str]:
+    """作者-年份格式的參考文獻：多半是第一行貼齊欄左緣、續行縮排；Frontiers 相反，是第一行縮排。
+    看哪一種的開頭比較像「姓, 名」。遇到比參考文獻字大的短行（例如附錄標題）就停。"""
     if not lines:
         return {}
-    sizes = sorted(s for _, _, s, _ in lines)
+    sizes = sorted(ln[2] for ln in lines)
     body = sizes[len(sizes) // 2]
     margin: dict[int, float] = {}
-    for col, x0, _, _ in lines:
+    for col, x0, *_ in lines:
         margin[col] = min(margin.get(col, x0), x0)
+    named: dict[bool, list[bool]] = {True: [], False: []}
+    for col, x0, _, t, _ in lines:
+        named[x0 <= margin[col] + 2.5].append(bool(re.match(r"[^\W\d_][^\d,]{0,40},\s+[^\W\d_]", t)))
+    rate = {k: sum(v) / len(v) if v else 0 for k, v in named.items()}
+    first = rate[True] >= rate[False]  # 一筆的第一行貼齊左緣
     entries: list[str] = []
-    for col, x0, size, t in lines:
+    for col, x0, size, t, _ in lines:
         if size > body * 1.15 and len(t) < 80:  # 附錄等新章節開始
             break
-        if x0 <= margin[col] + 2.5 or not entries:
+        if (x0 <= margin[col] + 2.5) == first or not entries:
             entries.append(t)
         else:
             entries[-1] += "\n" + t
     refs = {str(i): _clean(e)[:600] for i, e in enumerate(entries, 1)
-            if re.search(r"\b(19|20)\d{2}[a-z]?\b", e)}
+            if re.search(r"\b(19|20)\d{2}[a-z]?\b", e) and not e[0].isdigit()}  # 數字開頭的是頁尾的 DOI、頁碼
     return refs if len(refs) >= 3 else {}
 
 
@@ -385,7 +487,7 @@ def find_texts_rects(path: str, page_no: int, needles: list[str]) -> list[list[l
         w, h = page.rect.width, page.rect.height
         out = []
         for needle in needles:
-            needle = re.sub(r"\s+", " ", needle).strip()
+            needle = re.sub(r"\s+", " ", needle.replace(" | ", " ")).strip()  # 「 | 」是解析時加的格子分隔，頁面上沒有
             candidates = [needle]
             words = needle.split(" ")
             if len(words) > 10:

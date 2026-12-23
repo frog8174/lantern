@@ -11,7 +11,7 @@
 - `logger`：來源，例如 `lantern.sse`、`lantern.wiki`、`uvicorn.access`；
 - `msg`：訊息內容；
 - `user`、`paper`：知道是誰、哪篇論文時才有，從 `llm.usage_ctx` 取得；
-- `task`：LLM 功能名稱，目前只有用量記錄失敗時才有；
+- `task`：LLM 功能名稱。`llm.stream_chat` 失敗時會標在例外上，日誌從那裡讀；後台靠它知道是哪個功能壞了；
 - `exc`：有例外時附上 traceback。
 
 ```sh

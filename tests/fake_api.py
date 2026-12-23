@@ -131,6 +131,7 @@ async def claude_messages(req: Request):
     has_image = any(p["type"] == "image" and p["source"]["type"] == "base64" for p in blocks)
     prompt = "\n".join(m["content"] if isinstance(m["content"], str)
                        else " ".join(p.get("text", "") for p in m["content"]) for m in body["messages"])
+    prompt = f"{body.get('system', '')}\n{prompt}"  # 任務的要求在 system
     model = body["model"]
     refuse = model == "claude-refusing"
     text = "" if refuse else ("（OCR）Sparse lantern networks explain scanned pages too." if has_image and "轉寫" in prompt

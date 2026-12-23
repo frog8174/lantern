@@ -24,7 +24,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --frozen pytest -q
       # 前端沒有建置步驟：至少確認 app.js 語法正確、index.html 沒有重複 id
-      - run: node --check frontend/app.js
+      - run: node --check frontend/app.js && node --check frontend/sisyphus.js
+      - run: node --check --input-type=module < frontend/console/console.js
       - name: index.html 沒有重複 id
         run: |
           dup=$(grep -o 'id="[^"]*"' frontend/index.html | sort | uniq -d)

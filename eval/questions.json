@@ -48,6 +48,69 @@
      11
     ]
    }
+  ],
+  "singles": [
+   {
+    "q": "在《Image recognition-based petal arrangement estimation》（Nakatani 等，Frontiers in Plant Science, 2024）一文中，作者因無法準備大量影像資料集而無法直接使用需要大量影像的最新深度學習方法，因此改用一系列訓練資料需求較少或無需訓練的技術。請依流程列出他們在各步驟所使用的具體方法，並說明當這些步驟整合後準確率下降時，他們提出了什麼補救措施。",
+    "answer": "流程依序為：以微調（fine-tuned）的 YOLO v5 進行花朵偵測、用 GrubCut 進行花朵分割、用 Harris 角點偵測器偵測花瓣（花被片）重疊位置、以 MAML（元學習）為基礎進行內–外（interior–exterior）判斷，最後用圓形排列匹配（circular permutation matching）推估花被片排列。各步驟單獨評估時準確率良好，但整合後準確率下降，因此作者開發了可手動修正重疊位置估計與內–外模式估計的使用者介面，以確保花被片排列推估的品質。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在論文《Image recognition-based petal arrangement estimation》中，作者指出循環排列匹配（circular permutation matching）只要有一處重疊部分或內外關係判斷錯誤就會導致估計失敗，因此改用人工修正偵測與辨識結果的方式。請問在該研究中，完全自動化流程與加入人工修正後，花被片（tepal）排列的估計準確率分別是多少？",
+    "answer": "完全自動化時，花被片排列的估計準確率為 0.275；經過人工修正偵測與辨識結果後，準確率提升至 0.711。",
+    "pages": [
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在利用影像估計花被片（tepals）排列的方法中，作者用哪三種類別標籤來描述花被片的內外（interior-exterior）關係，各自的定義為何？而且在統計排列時，哪些排列會被視為「同一種」排列？",
+    "answer": "三種類別標籤為 I（Internal，該花被片位於其兩側花被片之上）、E（External，位於兩側花被片之下）、A（Alternating，在一側相鄰花被片之上、另一側之下）。計數時，經過旋轉或鏡射（reflection）變換後能互相吻合的圓排列（circular permutation）被视为同一種排列。",
+    "pages": [
+     3,
+     4
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在利用影像辨識花瓣（tepal）內外重疊關係的方法中，研究者把重疊區域裁切成影像後，為什麼還需要另外產生「合成重疊 patch（synthetic patches）」？而每張分割影像最多能裁出幾個原始 patch？",
+    "answer": "因為每朵花的花瓣顏色與形狀都與其他花不同，裁出的 patch 外觀多樣，且每張分割影像最多只能裁出 6 或 7 個 patch，這樣的數量不足以訓練分類模型、無法達到足夠的辨識精度，因此以合成 patch 來補足訓練資料量（此外再用 meta-learning／MAML 來避免花朵外觀差異造成的精度下降）。",
+    "pages": [
+     5
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在花瓣內外公係（interior–exterior relationship）估算的元學習（meta-learning）實驗中，meta-testing 的任務是怎麼構成的（support set 與 query set 各含多少影像塊、由幾張影像產生幾個任務）？該模型與 MAML 相同，其輸入影像尺寸為何，20×20 的影像塊要如何处理，訓練時是否有做預訓練或資料增強？",
+    "answer": "meta-testing 用 220 張測試用花朵影像產生任務（論文一處寫 20 個任務、一處寫每張影像各產生一個任務，答 20 或 220 都算對）；每個任務的 support set 為每一類各 10 個合成影像塊、共 20 個，query set 為 2 個原始影像塊（每一類各 1 個）。模型輸入為 84×84 像素，因此把 20×20 的影像塊以雙線性插值上採樣到 84×84；訓練時不做任何預訓練，直接從頭訓練，且訓練期間不進行資料增強。",
+    "pages": [
+     9
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在花瓣重疊偵測的手動修正評估實驗中，作者展示的應用介面（圖12）裡，疊加在花朵影像上的圓圈代表什麼？圓圈的顏色與字母（藍圈 L、紅圈 R）又表示什麼？使用者要如何修正系統給出的估計？",
+    "answer": "圓圈疊加在影像上，代表系統偵測到的重疊點（overlap points）；圓圈的顏色與字母則表示內外形（interior-exterior）的估計結果，其中藍圈內的字母 L 代表左、紅圈內的字母 R 代表右。使用者只要點擊某個圓圈，即可修改該處（該重疊點）的估計結果。",
+    "pages": [
+     10
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在花瓣（花被片）內外包被關係的二元辨識上，該研究採用 MAML 加上由影像合成的疊生圖塊（synthetic patches），但完全没有做消融或基線比較：若只用真實裁切圖塊訓練（不用合成圖塊）、或改用其他少樣本方法（如 prototypical network、一般微調、SVM/手工特徵）時，辨識準確率各為何？合成圖塊與元學習各自貢獻了多少準確率提升？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "論文宣稱「圓形排列匹配」步驟本身也有良好準確率，但表 1 只列出花朵偵測、花朵分割、疊生點偵測與內外包被辨識四項；若直接以人工標註的正確內外包被關係作為輸入，僅評估排列匹配（與 13 種已知排列做編輯距離比對）的準確率為何？此外，當兩種以上排列得到相同最小编辑距离時，系統如何決定輸出（是否出現並列或拒答機制），此情形發生的比例為何？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
   ]
  },
  "238def9cc1d3": {
@@ -95,6 +158,70 @@
      7,
      8
     ]
+   }
+  ],
+  "singles": [
+   {
+    "q": "在《Adapting Vision Foundation Models for Plant Phenotyping》中，作者提出的 adapter tuning 與 decoder tuning 兩種微調方式在「可訓練參數」上有何差異？兩者所使用的視覺骨幹網路，以及分類／葉計數任務與實例分割任務各自的解碼器又是什麼？",
+    "answer": "兩者都使用預訓練後完全凍結的 ViT 骨幹（MAE、DINO 或 DINOv2）。差別在於：adapter tuning 同時訓練由 LoRA 加入的參數與解碼器參數；decoder tuning 則只訓練解碼器相關參數。解碼器方面，分類與葉計數用一個線性層，實例分割則用 Feature Pyramid Network (FPN) + Mask RCNN 解碼器。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在論文《Adapting Vision Foundation Models for Plant Phenotyping》中，作者為了評估「預訓練基礎模型能否透過有效微調來處理多樣化的植物表型任務」，具體選用了哪三個以視覺 Transformer（ViT）為基礎的模型、哪兩種微調策略，以及在哪三類植物表型相關任務上進行實驗？",
+    "answer": "作者選用了三個基於 ViT 的視覺基礎模型：Masked Autoencoders（MAE）、DINO 與 DINOv2。微調策略有兩種：解碼器微調（decoder tuning，即凍結預訓練骨幹、只訓練解碼器）與适配器微調（adapter tuning，使用 Low-Rank Adaptation, LoRA）。實驗任務為葉片計數（leaf counting）、實例分割（instance segmentation）與病害分類（disease classification）。",
+    "pages": [
+     1,
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在植物表型研究的這篇論文中，作者比較了 MAE、DINO 與 DINOv2 三種視覺基礎模型：請問 MAE 的編碼器與解碼器在重建任務中各自負責什麼？以及 DINO 與 DINOv2 在預訓練資料集上有何差異？",
+    "answer": "MAE 會隨機遮罩輸入影像的部分區塊，其編碼器只負責把「未被遮罩」的區塊編碼成潛在向量，解碼器則結合被遮罩的 token 與已編碼的未遮罩 token 來重建原始影像。DINO 與 MAE 都是在同一個 ImageNet-1k 資料集上預訓練（只是訓練方法不同），而 DINOv2 則改在經過整理、規模更大的 LVD-142M 資料集上預訓練。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在《Adapting Vision Foundation Models for Plant Phenotyping》的實驗設定中，「decoder tuning」與「adapter tuning」這兩種微調方式在可訓練參數上有什麼差別？各自想驗證什麼問題？",
+    "answer": "兩種設定都把 ViT-base 骨幹的預訓練權重凍結。Decoder tuning 只訓練解碼器新引入的參數，目的是以最小的調參代價檢驗基礎模型對未曾接觸過的植物表型資料集的直接適應能力；adapter tuning 則額外使用 LoRA 微調骨幹，使 LoRA 與解碼器加入的參數都可訓練，用以檢驗對預訓練骨幹做高效微調是否能得到優於 decoder tuning 的效能。",
+    "pages": [
+     4
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 Leaf Segmentation Challenge (LSC) 的測試集結果（Table 6）中，以 |DiffFG|（越低越好）為指標，各模型在全部域平均（All 欄）的數值分別為何？與文中引用的 SoTA 模型 [20] 相比誰較好？並由此說明作者對 decoder tuning (DT) 與 LoRA 的比較結論及其推測原因。",
+    "answer": "|DiffFG| 的 All 值為：MAE-DT 1.66 (std 1.63)、MAE-LoRA 1.62 (1.56)、DINO-DT 1.81 (1.63)、DINO-LoRA 1.58 (1.41)，而 SoTA 模型 [20] 為 1.36，仍優於所有微調模型。作者指出在同一模型上改用 LoRA 並不會提升整體分割精度（BestDice、FgBgDice），只在計數表現上略有改善；並推測 LoRA 未能超越 DT 的原因可能是 decoder 所新增的參數數量與 LoRA 新增參數數量嚴重失衡。",
+    "pages": [
+     6,
+     7
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在〈Adapting Vision Foundation Models for Plant Phenotyping〉的木薯葉片病害分類（Cassava Leaf Disease Classification）實驗中，MAE-DT 的學習率排程與其他被評估的模型有何不同？另外，在驗證集的五折交叉驗證結果中，套用 LoRA 之後 MAE、DINO、DINOv2 的整體準確率（overall accuracy）分別從多少提升到多少，其中哪一個模型表現最好？",
+    "answer": "MAE-DT 的學習率從 10⁻² 起跳，並在第 25 與第 50 個 epoch 各縮小 10 倍；其他所有模型則全程使用固定的 10⁻⁴ 學習率。加上 LoRA 後，整體準確率由 MAE 的 77.9% 提升到 88.2%、DINO 的 85% 提升到 88.2%、DINOv2 的 86.6% 提升到 90.3%；其中 DINOv2-LoRA 在每個類別上都最好（但仍略遜於集成四個架構的 SoTA 第一名解法）。",
+    "pages": [
+     7
+    ],
+    "type": "local"
+   },
+   {
+    "q": "論文在葉片計數與木薯病害分類的實驗中，把 LoRA 的 rank 固定設為 8，且只套用在注意力模組的 query 與 value 投影矩陣上，但完全没有報告 rank 大小（例如 1、4、16、32）、LoRA 的 alpha/dropout 等縮放超參數，也沒有比較把 LoRA 插入 MLP 層或 key/output 投影的效果。能否提供這些消融實驗的具體數字，說明 LoRA 的效能對 rank 與插入位置的敏感度有多高？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "論文主張以 LoRA 微調視覺基礎模型比全參數微調更省時省力，但實驗中沒有任何全參數微調（full fine-tuning）的對照組，也未報告訓練時間、GPU 記憶體用量、FLOPs 或各設定下可訓練參數量的實際數字（僅提到 LoRA 約占整體模型 0.34%、分割解碼器約占 20%）。在同一個 ViT-base 骨幹與同一任務上，LoRA 與全參數微調的精度差距與訓練成本差距分別是多少？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
    }
   ]
  },
@@ -144,6 +271,69 @@
     ],
     "type": "followup"
    }
+  ],
+  "singles": [
+   {
+    "q": "Williams 等人提出的「Leaf Only SAM」方法在分割馬鈴薯葉片時，是如何在不使用任何訓練資料的情況下完成分割的？另外，SAM 本身可接受哪些形式的提示（prompt）？",
+    "answer": "該方法直接採用 Segment Anything Model（SAM）這個可作為零樣本（zero-shot）物件分割的「基礎模型」，再結合一系列後處理步驟，在影像中所有物件都被分割出來之後辨識出目標葉片，因此完全不需要訓練資料即可產出結果。SAM 本身可使用邊界框（bounding boxes）、多邊形（polygons）或點（points）等引導性提示來進行分割。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在馬鈴薯葉片分割實驗中，Leaf Only SAM 的初始提示（prompting）是如何設定以產生全自動分割遮罩？除了這個提示方式外還启用了什麼分割選項，以及在 Base SAM 的輸出之後又加入了幾道後處理步驟來只保留葉片物件？",
+    "answer": "Leaf Only SAM 是以在影像上等距分佈的 32 × 32 點陣列作為提示，來產生完全自動的分割遮罩；此外還启用了 SAM 的多層（multilevel）分割選項，把模型再套用到較小的影像裁剪區塊上，只多加了一層裁剪層級以改善小物件偵測。這些輸出（即 Base SAM）除了葉片外還包含許多背景物件，因此在之後又加入了四道後處理步驟，用来篩選出真正的葉片物件。",
+    "pages": [
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 Leaf only SAM 的零樣本葉片分割流程中，四個後處理步驟（顏色過濾、移除整株、形狀過濾、移除多葉遮罩）各自使用的判準與數值閾值為何？",
+    "answer": "顏色過濾先將 RGB 轉為 HSV，只保留平均色相介於 35–75 且飽和度大於 35 的遮罩（即「Green pixels」）。若顏色過濾後一張影像多出於兩個遮罩，則把所有像素合成一個總遮罩，任何與總遮罩 IoU 超過 90% 的物件視為整株而移除（「Not all」）；形狀過濾則比較遮罩面積與最小外接圓面積，比值小於 0.1 者判為非葉形而移除。多葉遮罩的處理是統計每個像素被多少個遮罩覆蓋，平均覆蓋數超過 1.5 的遮罩視為重複物件，再檢查其是否有 90% 面積被其他遮罩包含，若是則移除（「Remove multi-leaf Objects」）。",
+    "pages": [
+     2,
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 Leaf Only SAM 的研究中，作者用 Detectron2 實作 Mask R-CNN 作為比較基準。請問該 Mask R-CNN 使用了哪些骨幹網路（backbone）、訓練了多少次迭代、使用什麼 GPU 與批次大小，以及輸入影像被重新取樣（resample）成多大的尺寸？",
+    "answer": "Mask R-CNN 分別採用 ResNet-50-FPN 與 ResNet-101-FPN 兩種骨幹，以研究 CNN 深度對這個新馬鈴薯資料集分割的影響，並訓練 2000 次迭代。訓練與推論都在單張 NVIDIA Quadro RTX 8000 上進行，批次大小為 16 張影像，且影像會被重新取樣至最大邊長 1333 像素。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在《Leaf only SAM: A segment anything pipeline for zero-shot automated leaf segmentation》中，作者把 Leaf Only SAM 產生的偽陽性遮罩手動分成五類來分析。請說明各主要類別所佔的百分比、被歸為「其實是葉子」的偽陽性遮罩的平均大小（與全部偵測到的遮罩相比），以及作者認為這些遮罩仍被算成偽陽性的原因是什麼。",
+    "answer": "手動分類結果為：37% 被判定其實就是葉子、23% 是植物以外的物體、其餘 40% 是植物但非葉片的部位（多葉合一與只切到部分葉片的遮罩都有，前者較多）。被判定為真葉的偽陽性遮罩平均僅 18,500 像素，明顯小於全部偵測遮罩的平均 34,900 像素。作者指出這是因為評估未與人工標註同步進行，這些物件多是因未達 50% IoU 門檻而被判偽陽性（實為正確但品質差的分割），或屬於很小、被嚴重遮擋而人工標註時漏掉的葉子。",
+    "pages": [
+     4
+    ],
+    "type": "local"
+   },
+   {
+    "q": "Segment Anything Model（SAM）在使用上有什麼限制，使得《Leaf only SAM: A segment anything pipeline for zero-shot automated leaf segmentation》一文需要提出額外的處理流程？該文提出的解決方案是什麼，而這個方案本身又留下什麼無法克服的局限？",
+    "answer": "SAM 的限制在於它要嘛需要使用者提供初始輸入（如邊界框 bounding box 或點），要嘛就會偵測影像中「所有」物件，導致非目標物也被分割出來。該文提出的解決方案是加入後處理（post processing）步驟；雖然這些後處理步驟是針對葉片偵測設計的，但可透過換用適當的後處理步驟推廣到其他植物器官。其残留局限是：此方法屬於「一般化的葉片偵測」方法，無法區分作物植株與生長在其周圍的雜草。",
+    "pages": [
+     5
+    ],
+    "type": "local"
+   },
+   {
+    "q": "Leaf Only SAM 的論文只說明 Segment Anything 是以 32×32 等距點網格提示、並額外增加一層裁剪做多尺度分割，但從未交代使用的是哪一個 SAM 模型權重（ViT-B、ViT-L 或 ViT-H），也沒有報告把點網格密度改成 16×16 或 64×64、或再增加裁剪層數時，AP50、AR50 與 DSC 會如何變化。這部分的消融實驗結果能否提供？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "論文主張 Leaf Only SAM 不需訓練即可使用，卻完全沒有報告其計算成本：單張影像的推論時間、尖峰 GPU 記憶體用量，以及在四道後處理過濾之前 SAM 一口氣產生多少個候選遮罩；也沒有在與 Mask R-CNN 相同的硬體（NVIDIA Quadro RTX 8000）上做速度或效率的比較。這些數據是否有量測過？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
   ]
  },
  "7654c460991e": {
@@ -192,6 +382,530 @@
      12
     ]
    }
+  ],
+  "singles": [
+   {
+    "q": "Araus、Kefauver、Zaman-Allah、Olsen 與 Cairns 在綜述〈Translating High-Throughput Phenotyping into Genetic Gain〉中主張，要把高通量田間表型分析真正轉化為育種計畫的遺傳增益，僅只挑對的性狀、部署工具、評估平台或基本資料管理是不夠的；依該文，還必須納入哪些要素？",
+    "answer": "還需要適當的試驗管理與空間變異（spatial variability）處理、界定目標環境族群（target population of environments）中普遍存在的關鍵限制性環境條件，以及發展更全面的資料管理，其中包含作物模型（crop modeling）。換言之，田間表型分析必須放在比「選性狀、選工具、選平台、做基本資料管理」更寬的架構下整合。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在育種遺傳增益的公式 Rt = i·r·sA/y 中，各符號代表什麼？根據該論文的論述，高通量精密表型組學可以透過影響其中哪些要素來提高遺傳增益？",
+    "answer": "Rt 為單位時間的遺傳增益，i 為選擇強度（selection intensity），r 為選擇準確度（selection accuracy），sA 為遺傳變異量（genetic variance），y 為每個育種循環所需的年數。表型組學可透過提高選擇準確度（取得精確的遺傳價值估計）、提高選擇強度（低成本高通量工具讓固定預算下能種植並篩選更大的群體），以及協助發現新的遺傳變異來提升遺傳增益。",
+    "pages": [
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在野外表型平台的分類圖（Figure I）中，依平台類型標示的工作高度（或軌道高度）範圍為何？請分別說明地面固定式平台、無人載具（UAV）、有人駕駛航空器，以及奈米／微衛星四類。",
+    "answer": "地面固定式平台（stationary platforms）位於地面層（ground level）；無人載具（UAV）約 10–200 m；有人駕駛航空器約 100–4000 m；奈米衛星與微衛星則在 50 km–400 km 的軌道高度（文中另提到國際太空站位在 400 km 高度）。",
+    "pages": [
+     8
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在討論高通量表型技術可省下多少人力時，文中以水稻（Oryza sativa L.）株高測量為例做了速率比較：人工測量的速率是多少，而改用裝有超音波冠層高度感測器（ultrasonic canopy height sensor）的移動式表型平臺（phenomobile）後速率又是多少？",
+    "answer": "水稻株高的人工測量速率約為每小時 45 個小區（plots per hour）；使用裝有超音波冠層高度感測器的 phenomobile 則可達每小時 3000 個小區，效率大幅提升。文中另指出棉花以遙感估算株高所需的時間也僅為人工測量的一小部分。",
+    "pages": [
+     10
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在田間小區試驗中，若要降低空間變異（microenvironment）對產量等性狀估計的干擾，文獻區分為「先驗（a priori）」與「後驗（a posteriori）」兩種控制方式，各自具體是怎麼做的？請各舉出文中提到的方法。",
+    "answer": "先驗做法是在試驗前辨識田間既有的趨勢，再以適當的試驗設計加以處理，例如利用植生指數（如 NDVI）來繪製並量化田間變異；後驗做法則是在資料分析階段用對資料拟合良好的模型來扣除殘餘效應，例如擬合全域與局部趨勢的空間分析，以及使用張量積懲罰樣條（tensor product P-splines）的開源模型來模擬田間行列方向的變異，從而提高遺傳力與基因體選擇的預測準確度。",
+    "pages": [
+     11,
+     12
+    ],
+    "type": "local"
+   },
+   {
+    "q": "發表於 Trends in Plant Science（2018, 23(5)）的綜述〈Translating High-Throughput Phenotyping into Genetic Gain〉在討論「如何把氣候與環境資訊納入作物育種計畫」時，引用了一項關於歐洲玉米的近期研究。請問該研究是整合哪些資料，才偵測到與特定生長條件有關的產量相關 QTL？作者又預期這類整合資訊的運用會帶來什麼效益？",
+    "answer": "該研究把作物品種（生長）模型餵入目標環境的「現況」與「氣候變遷驅動的預期」環境變數，並結合多點（多地點）區域試驗的產量資料及其相關遺傳資訊，因而偵測到對特定生長條件下的產量具有特定作用的 QTL。作者預期整合運用這些資訊可以提升重要目標環境（包括在預期氣候變遷情境下變得更常見的環境）的遺傳增益速率。",
+    "pages": [
+     13
+    ],
+    "type": "local"
+   },
+   {
+    "q": "這篇評論主張高通量田間表型能降低成本、把資源轉移到更大群體，但全篇沒有任何具體的成本數字：固定式表型平臺（如 ETH FIP、Field Scanalyzer）、無人機、地面表型車與手持/RGB 智慧型設備在每小區或每公頃的量測成本、設備與訓練的初始投資、以及正式的成本效益分析分別是多少？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "在預測籽粒產量或產量構成性狀時，不同遙測手段（RGB 植被指數、多光譜/高光譜指數、冠層溫度、叶绿素荧光、LiDAR）的預測能力到底差多少？文中只說 RGB 指數「優於」NDVI，卻未報告任何可跨研究比較的數值（如與產量的相關係數、交叉驗證 R² 或 RMSE）。",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
   ]
- }
+ },
+ "cefd4ab23a29": {
+  "title": "TG/213/2 Rev. Corr.",
+  "turns": [],
+  "singles": [
+   {
+    "q": "在 UPOV 蝴蝶蘭 DUS 測試指南 TG/213/2 Rev. Corr.（2013-03-20，經 2019-10-29 與 2020-11-17 修訂）的首页中，蝴蝶蘭所屬的 UPOV Code 是什麼？其學名（含命名人）以及英、法、德、西班牙文的替代名稱（Alternative Names）分別為何？文件對這些替代名稱又加了什麼附註？",
+    "answer": "UPOV Code 為 PHALE，學名為 Phalaenopsis Blume。替代名稱依序為：英文 Moth Orchid、法文 Orchidée papillon、德文 Phalaenopsis, Schmetterlingsorchidee、西班牙文 Phalaenopsis, Orquídea Mariposa。文件附註說明這些名稱僅在該測試指南制定時正確，之後可能被修訂或更新，建議讀者至 UPOV 網站（www.upov.int）查閱最新的 UPOV Code。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "依 UPOV 蝴蝶蘭測試指南 TG/213/2 Rev. 中關於一致性（uniformity）的規定，評估一致性時應採用何種群體標準（population standard）與最低接受機率（acceptance probability）？若樣本數為 9 株，允許出現幾株異型株（off-type）？",
+    "answer": "應採用 1% 的群體標準，以及至少 95% 的接受機率。在樣本數為 9 株的情況下，允許出現 1 株異型株。",
+    "pages": [
+     5
+    ],
+    "type": "local"
+   },
+   {
+    "q": "依 UPOV 蝴蝶蘭（Phalaenopsis）測試指南 TG/213/2 Rev. Corr. 的示例品種表，性狀17「花梗長度」（Peduncle: length，short／medium／long）與性狀18「花梗粗細」（Peduncle: thickness，thin／medium／thick）各自所列的示例品種與其代碼值分別為何？這兩個性狀的示例品種是否有重複者？",
+    "answer": "性狀17 花梗長度：short＝3（SOGO F1567）、medium＝5（Phaltulen）、long＝7（Puccini）。性狀18 花梗粗細：thin＝1（Phaladadel）、medium＝2（Moonwalker）、thick＝3（Queen of Hearts）。兩者示例品種完全沒有重複。",
+    "pages": [
+     10
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在TG/213/2 Rev. Corr. 的瓣性狀表中，性狀54「花瓣：縱軸彎曲度」（Petal: curvature of longitudinal axis）依彎曲情形分成三個等級並各附參考品種：請說明代碼1、2、3分別代表何種彎曲狀態，以及各自對應的參考品種名稱與編號。",
+    "answer": "代碼1為向內彎（incurving／incurvé／aufgebogen／curvado hacia arriba），參考品種為 SOGO Fairyland 與 SOGO F-1016；代碼2為直（straight／droit／gerade／recto），參考品種為 Mrs Brown, SOGO F-2451；代碼3為向外（向下）反彎（recurving／retombant／zurückgebogen／curvado hacia abajo），參考品種為 Sun Passat。",
+    "pages": [
+     15
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 UPOV 蝴蝶蘭（Phalaenopsis）測試指南 TG/213/2 Rev. Corr. 中，性狀 70「唇瓣頂裂片的寬度」（Lip: width of apical lobe / Labelle: largeur du lobe apical）依狹窄、中等、寬三段分級，請問這三級各自的等級編號與文件所舉的示例品種（example varieties）分別是什麼？",
+    "answer": "該性狀標為 QN (c)，三段分級為：狹窄 narrow（étroit／schmal／estrecho）＝第 3 級，示例品種 Moonwalker；中等 medium（moyen／mittel／medio）＝第 5 級，示例品種 Miss Saigon；寬 broad／large（breit／ancho）＝第 7 級，示例品種 Phalmomen。",
+    "pages": [
+     17
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 TG/213/2 Rev. Corr. 的描述子表中，第 87、88、89 號描述子分別記錄葉片（頂葉片 apical lobe 與側葉片 lateral lobe）的哪些性狀？其中「頂葉片網狀紋密度」（QN）依序分成哪幾個等級代碼？而這些顏色性狀規定要用哪一套色卡、以什麼方式記錄，代碼標記為何？",
+    "answer": "第 87 號為頂葉片網狀紋（netting）的顏色，第 88 號為側葉片的底色（ground color），第 89 號為側葉片的表面色／覆蓋色（over color，如有）。QN 網狀紋密度分四級：1 = none（無）、2 = low（低）、3 = medium（中）、4 = high（高）。顏色性狀一律以 RHS 色卡（RHS Colour Chart）記錄，並須標註參考編號（indicate reference number）；第 87 號代碼為 PQ (c)，第 88 號標記為 (*)，第 89 號標記為 (+)。",
+    "pages": [
+     20
+    ],
+    "type": "local"
+   },
+   {
+    "q": "UPOV 蝴蝶蘭測試指南（TG/213/2）在「審查進行之條件」中只要求提供「足以讓品種性狀表現並順利完成試驗」的條件，並未規定試驗期間的標準栽培參數——包括日夜溫度、光通量（μmol·m⁻²·s⁻¹ 或 lux）、日圓長、介質種類、盆徑、施肥濃度，以及從送審之帶花芽植株到開花所需的週數。若無這些統一數值，株長、花寬、花數等數量性狀在不同測試機構間如何確保可比性？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "指南對花部數量性狀（花長、花寬之正面觀、花瓣長與寬、背萼片長與寬、花梗長、花序開花部長度等）僅附示意圖，卻未以文字定義量測的起訖點：例如「花寬」是否含两侧花瓣最寬處、是否排除唇瓣與花梗、「花長」由哪一部位量至哪一部位；也未規定記錄單位、量測工具與容許誤差。實際審查時應採用何種量測規範？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "b3d9eafa8b50": {
+  "title": "基于MAS-YOLO 分割和Pix2PixHD-CA 生成的 兰花花朵器官表型参数提取方法",
+  "turns": [],
+  "singles": [
+   {
+    "q": "在兰花花朵器官表型参数提取研究中，作者自建的数据集规模如何（自然状态花朵图像、完整展平器官图像各多少张，最终标注出多少个实例）？拍摄时手机的型号、焦距、拍摄距离与角度是如何控制的？",
+    "answer": "共采集520张自然状态花朵图像和1500张完整展平器官图像，经人工标注从520张自然状态图像中提取出3865个花朵器官实例，构成实例分割数据集。拍摄使用iPhone 13原相机、单倍焦距、物距18 cm，自然状态拍摄时借助水平仪软件使手机与地面垂直且与花朵平行（用三脚架、横臂和手机支架固定）；拍摄展平器官时将手机固定支架旋转90°以保证手机与拷贝板平行，物距仍为18 cm。",
+    "pages": [
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在《基于MAS-YOLO分割和Pix2PixHD-CA生成的兰花花朵器官表型参数提取方法》中，作者选用YOLO11s-seg作为基准模型并做了三项改进，请分别说明这三项改进所用的模块及其目的（含替换主干网络时给出的量化依据）。",
+    "answer": "第一，将YOLO11s-seg原主干网络替换为MobileNetv4，以减少模型整体参数量、降低复杂度并提升推理速度，依据是MobileNetv4虽精度略降，但参数量与GFLOPs可减少30%以上；第二，引入自适应空间融合ASF框架中的尺度序列特征融合SSFF模块与三重特征编码器TFE模块改进特征融合部分，以增强对萼片与花瓣的特征提取能力，兼顾深层语义与浅层细节并提升密集小目标（尺度变化）的分割性能；第三，用多层次特征融合SDI模块替换原有特征融合操作，通过空间注意力与通道注意力的双重机制融合局部与全局信息，提高模型对背景与花朵器官的响应能力，实现复杂场景下目标与背景的精确分离。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 Pix2PixHD-CA 生成模型中，CA（CoordAttention）注意力機制是如何對特徵張量進行池化以緩解 G2 生成器經多層殘差塊後資訊遺失的問題？另外，評估生成的花朵器官能否表徵完整展平狀態表型參數時使用了哪兩個指標，它們各自的意義與優劣判準為何？",
+    "answer": "CA 機制沿垂直與水平兩個方向分別對特徵張量做池化，捕獲方向感知的特徵，既保留精確的位置資訊又捕獲空間長程關係；之後將這兩個方向的特徵編碼為位置敏感的注意力圖，以乘法作用於特徵圖，突出感興趣區域的表示，使生成器能更關注花朵器官的紋理與輪廓。評估使用決定係數 R²（衡量數據間擬合程度，取值 0～1，越接近 1 表示擬合效果越好）與均方根誤差 RMSE（衡量預測值與實際值間差異，值越小預測越準確）。",
+    "pages": [
+     4
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在兰花花朵器官分割的消融试验中，以 YOLO11s-seg 为基础模型，若只加入 SDI 模块，以及同时加入 MobileNetv4、ASF、SDI 三个模块，各自的 box_F1、mask_F1、参数量与 GFLOPs 分别是多少？与未加任何模块的基础模型相比有何变化？",
+    "answer": "仅加入 SDI 模块时，box_F1 与 mask_F1 分别为 0.869 和 0.868，参数量 11.56 M、GFLOPs 48.3 G；三模块（MobileNetv4+ASF+SDI）同时使用时，box_F1 与 mask_F1 均达到 0.962，参数量降至 8.95 M、GFLOPs 降至 30.5 G。基础模型（YOLO11s-seg）为 box_F1 0.840、mask_F1 0.840，参数量 10.08 M、GFLOPs 35.4 G，因此三模块组合在精度提升的同时参数量与计算量均低于基础模型。",
+    "pages": [
+     5
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在把GAM、CBAM、ECA與CA四種注意力機制加到Pix2PixHD的G2生成器末端所做的對比試驗中，Pix2PixHD-CA在花朵器官長度、寬度、面積三項表型參數上的R²與RMSE各為多少？與未加注意力機制的原始Pix2PixHD相比，相對改善幅度為何？",
+    "answer": "Pix2PixHD-CA的長度、寬度、面積R²分別為0.928、0.895、0.937，RMSE分別為1.45 mm、0.25 mm、14.87 mm²。相比Pix2PixHD（R²為0.853、0.881、0.904，RMSE為1.51 mm、0.30 mm、19.41 mm²），R²分別提升8.79%、1.59%、3.65%，RMSE分別降低3.97%、16.66%、23.34%。",
+    "pages": [
+     6,
+     7
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在《基于MAS-YOLO分割和Pix2PixHD-CA生成的兰花花朵器官表型参数提取方法》一文中，作者将MAS-YOLO实例分割模型与Pix2PixHD-CA生成模型结合并做实地测试，所提取的兰花花朵器官长度、宽度和面积的R²与RMSE各为多少？",
+    "answer": "实地测试中花朵器官长、宽、面积的R²分别为0.919、0.877和0.931，对应的RMSE分别为1.52 mm、0.26 mm和15.67 mm²。作者同时指出，实地测试的生成效果较数据集测试结果略有下降。",
+    "pages": [
+     8
+    ],
+    "type": "local"
+   },
+   {
+    "q": "論文主張 MAS-YOLO 可滿足邊緣設備的即時推理需求，但僅報告參數量 8.95 M 與 30.5 GFLOPs，並未給出在 GPU 或任何實際邊緣裝置（如 Jetson 系列、RK3588 等）上單張影像的推理時間、FPS，也未報告 YOLO11s-seg 與 MAS-YOLO 的實測速度差異，究竟換掉主幹與加入 ASF、SDI 之後推理速度實際提升了多少？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "評估 Pix2PixHD-CA 生成效果時只用長、寬、面積的 R2 與 RMSE，並未報告生成影像與真實展平影像之間的 SSIM、PSNR、LPIPS 或 FID 等影像品質指標，因此無法得知 CA 機制對紋理與輪廓的像素級保真度提升幅度；同時也未給出 Pix2PixHD-CA 的參數量、GFLOPs 與訓練／單張生成耗時，難以判斷其計算成本。",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "0866e4848112": {
+  "title": "Convolutional Neural Networks for Image-Based High-Throughput Plant Phenotyping: A Review",
+  "turns": [],
+  "singles": [
+   {
+    "q": "由 Yu Jiang 與 Changying Li 撰寫的回顧文章〈Convolutional Neural Networks for Image-Based High-Throughput Plant Phenotyping: A Review〉，其收稿、接受與正式發表的日期分別為何？該文刊登於何期刊、文章編號（Article ID）與總頁數為何？",
+    "answer": "該文於 2019 年 10 月 30 日收稿，2020 年 3 月 12 日接受，2020 年 4 月 9 日發表。刊登於 AAAS 的 Plant Phenomics，Volume 2020，Article ID 4152816，共 22 頁（DOI: 10.34133/2020/4152816）。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在2012年的ImageNet大規模視覺辨識挑戰賽（ILSVRC 2012）中，被視為第一個現代CNN架構的AlexNet，其報告的top-1與top-5錯誤率改善幅度與對應的錯誤率數值分別為何？",
+    "answer": "依該文所述，AlexNet在ILSVRC 2012上top-1錯誤率改善8.2%（35.7% 對 45.7%），top-5錯誤率改善8.7%（17% 對 25.7%）。此結果開啟了以CNN進行影像分類及其他電腦視覺任務的新階段。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在植物影像的語意分割中，文中指出有兩項技術可用來提升「編碼器-解碼器」（encoder-decoder）型模型的分割精度，請問這兩項技術分別是什麼、各自的作用為何？",
+    "answer": "第一是側向連接（lateral connection）機制，把編碼器與解碼器階段中空間解析度相同的特徵圖連結起來，有助於讓輸入影像的語意資訊保留到最終的分割輸出；第二是條件隨機場（CRF），作為後處理方法，用來改善物體邊界的分割精度。",
+    "pages": [
+     7
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在一項以 YOLO-v2 偵測並計數靜態影像中蘋果與梨的研究裡，研究者為了能偵測到相對較小的果實、以及為了提升推論速度，分別對原始 YOLO-v2 模型做了什麼修改？這些修改對 F1 分數與處理速度各造成什麼影響？",
+    "answer": "研究者把 YOLO-v2 的 grid cell 由 13×13 增加為 26×26，使較小的蘋果也能被偵測到，修改後的模型在 IOU 0.5 的條件下達到 F1 = 0.9。由於該研究重視推論速度，又把模型由 24 層減半成 12 層，處理速度從 4 FPS 提升到 10 FPS，但代價是 F1 從 0.9 降到 0.8。",
+    "pages": [
+     12
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在一項以全捲積網路（FCN，骨幹為 VGG-16）對藍莓的高光谱影像進行碰傷組織、非碰傷組織與花萼端（calyx end）分割的研究中，該方法的分割準確率為何？與以 SVM 為基礎的分割方法相比結果如何？作者認為 FCN 準確率較高的主要原因是什麼？",
+    "answer": "該 FCN 方法的分割準確率為 73.4%～81.2%，明顯高於 SVM 分割方法的 46.6%。原因是花萼端的光譜與碰傷組織非常相似，傳統分類器難以正確區分；而 CNN 能額外學習形狀、位置等特徵，因而大幅提升花萼端的分割準確率。",
+    "pages": [
+     15
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在回顧「植物表型分析為何延遲採用最新深度學習方法」時，作者提出了三個可能原因，請具體說明這三個原因。",
+    "answer": "第一，部分最新的深度學習方法需要可觀的算力投資，一般研究實驗室不容易做到。第二，原本的深度學習解法未必能直接用在植物表型分析，需要額外、有時技術上很困難的工作才能採用，因此期待推廣教育訓練。第三，大量投資植物表型分析的大型私人公司不公開他們的研究成果。",
+    "pages": [
+     17
+    ],
+    "type": "local"
+   },
+   {
+    "q": "回顧中多次以定性方式討論泛化性問題（例如指出 DeepFruits 的訓練影像與測試影像拍攝條件相同、建議用 GAN 合成資料改善泛化），卻沒有任何研究報告「訓練集與測試集來自不同田間環境、不同品種、不同生長季節或不同成像裝置」時的準確率下降幅度。請問在這種跨條件測試下，病害偵測、果實計數或植株分割的效能實際會損失多少個百分點？是否有公開的跨資料集基準測試結果可供比較？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "回顧在討論 DeepFruits 的 RGB-NIR 資料融合時推測，效能下降可能是因為骨幹網路第一層感受野由 3 改為 4，使隨機初始化的新增維度破壞了 ImageNet 預訓練權重的資料分布，但這個推論並未附帶任何實驗佐證。請問針對近紅外、熱紅外或高光谱等非 RGB 影像，第一層卷积核擴充時究竟應採用何種權重初始化或微調策略（例如以 RGB 三頻段平均初始化、僅凍結深層、或分階段微調）？是否有量化實驗比較過不同策略對最終偵測或分割精度的影響？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "f5ba4cdddf81": {
+  "title": "Boosting crop disease recognition via automated image description generation and multimodal fusion",
+  "turns": [],
+  "singles": [
+   {
+    "q": "在論文《Boosting crop disease recognition via automated image description generation and multimodal fusion》中，作者提出的多模態診斷框架是用什麼方式來降低對人工標註的依賴？其中的 PVD 模組扮演什麼角色？另外，文中報告的最佳模型組合與其 F1 分數為何，另一個被特別提到的組合表現又是多少？",
+    "answer": "該框架利用大型多模態模型（LMMs，如 CogAgent 與 LLaVA）自動從作物影像生成結構化的文字描述，因而減少對人工標註的依賴；PVD（Projected Visual–Textual Discriminant，投影視覺—文字判別模組）則用於進一步強化視覺與文字兩種模態之間的融合與判別能力。報告的最佳組合是 CogAgent 搭配 CLIP（ViT-L/14）與 PVD 模組，F1 分數為 70.76%；另一個被提到的組合是 LLaVA 搭配 ResNet50+LSTM，F1 為 66.38%。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在該研究以 PlantDoc 資料集進行的實驗中，使用 CogAgent 自動生成影像描述、再與 CLIP (ViT-L/14) 視覺特徵及 PVD 模組融合的分類管線，其 F1 分數為何？與 LLaVA 搭配 ResNet50+LSTM 的融合管線相比，兩者相差多少個百分點？",
+    "answer": "CogAgent + CLIP (ViT-L/14) + PVD 的組合達到 70.76% 的 F1 分數；LLaVA 與 ResNet50+LSTM 的組合則為 66.38%，前者約高出 4.38 個百分點。這顯示在該自動生成描述＋多模態融合的流程中，CogAgent 搭配 CLIP 與 PVD 的設定表現最佳。",
+    "pages": [
+     2
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在該作物病害辨識研究的特徵萃取模組（feature extractor）中，設計了兩條不同的處理流程，各自採用哪些模型來處理影像與文字？另外，文字特徵與影像特徵的萃取函式如何表示，其中的 N 與 d_t 分別代表什麼？",
+    "answer": "兩條流程分別為：一條用 ResNet50 萃取影像特徵、用 LSTM 編碼器萃取文字特徵；另一條則對影像與文字兩種模態都使用 CLIP 編碼器。文字特徵定義為 TxE = f_text(T)，影像特徵定義為 IxE = f_image(I)，其中輸入文字 T ∈ R^(N×d_t)，N 為批次大小（batch size），d_t 為文字嵌入（text embeddings）的維度。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在該研究中，用於評估多模態作物病害識別框架的實驗，其資料劃分方式與最佳化器／學習率排程的具體設定為何？（包含訓練、驗證、測試的比例，以及優化器、初始學習率、排程器參數與輸入影像前處理）",
+    "answer": "資料以 80:20 的比例劃分為訓練集與測試集，並再從訓練集中隨機取出 10% 作為驗證集用於模型選擇；最佳化器採 AdamW，初始學習率為 1e−4，並使用 StepLR 排程器（step size = 5、gamma = 0.5）。輸入影像先縮放為 224 × 224，再以 ImageNet 的均值與標準差進行正規化，訓練時另套用隨機旋轉、翻轉與裁剪等資料增強。",
+    "pages": [
+     5
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在《Boosting crop disease recognition via automated image description generation and multimodal fusion》中，作者為了進一步說明分類效果而繪製的混淆矩陣（Fig. 4）使用的是哪一個模型與哪一個隨機種子？該混淆矩陣顯示誤分類主要發生在哪一類情況？",
+    "answer": "使用的是 CLIP（ViT-L/14+PVD）模型，並設定隨機種子為 42。矩陣顯示多數類別都能被正確分類，誤分類主要集中在視覺上外觀相似的病害（病理性狀相近的類別）之間。",
+    "pages": [
+     6
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在該研究中，作者針對 CLIP 視覺骨幹做了是否加入 PVD（判別式投影）模組的消融實驗（文字特徵由 CogAgent 生成）。請依 Table 5 說明 ViT-B/32、ViT-B/16、ViT-L/14 三種骨幹加入 PVD 前後的 F1 分數變化各為何？",
+    "answer": "依 Table 5：CLIP (ViT-B/32) 由 65.90% 降至 63.89%（增益 −2.01）；CLIP (ViT-B/16) 由 67.80% 升至 69.02%（增益 +1.22）；CLIP (ViT-L/14) 由 67.99% 升至 70.76%（增益 +2.77，正文另一處誤植為 +3.43）。顯示 PVD 的效益依賴視覺骨幹的表徵容量，僅在較大的 ViT-B/16 與 ViT-L/14 上帶來一致提升。",
+    "pages": [
+     8,
+     9
+    ],
+    "type": "local"
+   },
+   {
+    "q": "論文宣稱 AIDG 自動生成的病害描述已透過隨機抽樣進行人工評估，確認能捕捉病害相關視覺特徵，但未報告任何量化結果：抽樣了多少張影像、由幾位評估者評分、評估者間一致性（如 Cohen's kappa）為何，以及生成描述中出現錯誤或幻覺症狀（例如把白粉病寫成鏽病、把菌斑寫成病毒黃化）的比例是多少？若與植物病理專家撰寫的描述相比，關鍵症狀詞（葉色、病斑形狀、分布）的命中率又為何？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "論文把 Zero-Shot CoT 提示工程與作物專用模板列為主要貢獻，卻沒有做提示消融實驗：在固定視覺骨幹（如 CLIP ViT-L/14）與融合模組（PVD）的條件下，若改用一般 zero-shot 提示、完全不給提示（只要求描述影像）、或僅提供作物名稱的簡短提示，F1 會變化多少？作物專用模板相對通用模板的增益也未單獨量化，如何證明高品質提示是效能提升的必要條件？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "45520ecbf205": {
+  "title": "Foundation models in smart agriculture: Basics, opportunities, and challenges",
+  "turns": [],
+  "singles": [
+   {
+    "q": "在《Foundation models in smart agriculture: Basics, opportunities, and challenges》的摘要中，作者指出傳統機器學習／深度學習模型應用於農業系統時存在三項主要限制，並進一步將一般計算機科學領域的基礎模型歸為四類。請問這三項限制與四類模型分別是什麼？",
+    "answer": "三項限制為：(1) 訓練高度依賴大規模且取得成本高昂的標註資料集；(2) 開發與維護需要專門的專業知識；(3) 多半是為特定任務量身打造，因此缺乏泛化能力。四類基礎模型為：語言基礎模型（language FMs）、視覺基礎模型（vision FMs）、多模態基礎模型（multimodal FMs）與強化學習基礎模型（reinforcement learning FMs）。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在智慧農業基礎模型論文中介紹語言基礎模型（LFM）時提到 BERT：其兩個版本 BERT_BASE 與 BERT_LARGE 分別有多少參數？並且 BERT 是用什麼方式被調整去對應問答、語言推理等不同任務的？",
+    "answer": "BERT_BASE 約有 110M 參數，BERT_LARGE 約有 340M 參數。做法是在已預訓練好的 BERT 上僅額外加入一個輸出層並進行微調（fine-tuning），即可得到問答、語言推理等多種任務的先進模型。",
+    "pages": [
+     3
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在決策型基礎模型（RLFMs）中，Google DeepMind 提出的 Gato 與後續的 AdA 在參數量、架構與訓練任務設定上有何差異？",
+    "answer": "Gato 採用 1.2B 參數的 decoder-only transformer，屬於多模態、多任務、多具身（multi-embodiment）的通用 RL 策略，在 604 個不同任務上訓練，任務具有不同的模態與觀察形式，可用同一組網路與權重玩 Atari、對影像下標題、聊天以及用真實機械手臂堆積木，只需少量微調。AdA 則只有 265M 參數，使用改良後的 transformer 架構以儲存更多資訊並提升訓練效率，能在延伸的 3D 環境模擬中以接近人類的速度學習新任務。",
+    "pages": [
+     5,
+     6
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在〈Foundation models in smart agriculture: Basics, opportunities, and challenges〉這篇綜述中，作者如何解釋深度強化學習（DRL）方法在泛化能力與樣本效率上遭遇困難的原因？另外，該文表格中列出哪些視覺基礎模型（VFMs）研究採用了 SAM，各自應用的任務為何？",
+    "answer": "作者指出 DRL 之所以在泛化能力與樣本效率上受限，是因為這些方法必須從頭（from scratch）學習任務，缺乏對視覺、語言或其他資料集的全面知識（Yang et al., 2023c）。表格中採用 SAM 的 VFMs 研究有兩項：Yang et al. (2023a) 用於雞隻的分割與追蹤，Williams et al. (2023) 用於馬鈴薯葉片的分割。",
+    "pages": [
+     8
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在討論智慧畜牧（smart livestock farming）時，該文指出若要「從零開始」自行建構一個農業基礎模型（AFM），會面臨哪些主要困難？請依作者列出的順序說明。",
+    "answer": "作者列出四項困難：(1) 初始資料收集需要大規模且多樣的資料集，耗費大量人力與可能相當高的成本；(2) 隨後的資料標註與整理（labeling and curation）需要極高的細心程度與專業知識；(3) 模型訓練需要大量運算資源，對資源受限的個人或機構構成障礙；(4) 針對特定農業應用進行微調（fine-tuning）不易，必須在通用性（generalizability）與專屬性（specificity）之間取得平衡。",
+    "pages": [
+     9
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在討論農業基礎模型（FMs）的分布偏移（distribution shift）問題時，Cvejoski 等人（2022）針對大型語言模型（LLMs）做了什麼實驗、觀察到多大的效能損失，又提出什麼方法來緩解、改善後的結果為何？",
+    "answer": "他們測試 LLMs 在主題分布隨時間演化的 subreddit 上預測未來貼文人氣（popularity）的表現，發現效能最多下降約 88%。為緩解此分布偏移，他們引入神經變分動態主題模型（neural variational dynamic topic models）與注意力機制來推論時間性的語言模型表徵以進行迴歸任務，使最差情況下的效能下降降至約 40%，最好情況僅約 2%。",
+    "pages": [
+     10
+    ],
+    "type": "local"
+   },
+   {
+    "q": "若要把 SAM、GPT-4 這類基礎模型實際部署到田間邊緣裝置（例如 Jetson 或空載運算模組）上，在農業任務（雜草辨識、病斑分割、害蟲偵測）的推論延遲（毫秒/影像）、記憶體佔用與功耗各是多少？文中只提到 MobileSAM 比原版小 60 倍、FQ-ViT 只用 1/4 記憶體、SqueezeLLM 有 2.3 倍加速，但沒有任何在農業場景下的實測速度或能耗數據，也沒有說明這些壓縮技術在農業資料上會掉多少精度。",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "以農業問答或診斷建議為任務（例如植物科學問答、病蟲害管理決策支援、播種與施肥建議），ChatGPT、GPT-4 或 PLLaMa 這類語言基礎模型的正確率、幻覺（hallucination）比例各是多少？與人類 agronomy 專家或既有決策支援模型相比表現如何？文中僅引用 Stella、Tzachor、Kuska、Yang 等研究說明「可以使用」，卻未報告任何量化評估指標或與專家的對照實驗。",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "d6d2d194a0d6": {
+  "title": "The Crop Journal",
+  "turns": [],
+  "singles": [
+   {
+    "q": "在 Peng Song 等人發表於《The Crop Journal》9 (2021) 633–645 的綜述〈High-throughput phenotyping: Breaking through the bottleneck in future crop breeding〉中，作者對「表型體學（phenomics）」的定義是什麼？該文又從哪些尺度（scales）回顧了相關技術與平台，並舉出哪些高通量表型平台的應用領域？",
+    "answer": "作者將 phenomics 定義為：在作物生長過程中，於個體（organism-wide）層級上對多維表型進行精確、高通量的獲取與分析，涵蓋從細胞、器官、單株、小區（plots）到田塊（fields）的各層級。該文從微觀（microscopic）、地面（ground-based）與空中（aerial）表型分析，以及表型數據分析等面向進行回顧，並描述高通量表型平台在非生物／生物逆境（abiotic/biotic stress）與產量評估（yield assessment）上的近期應用。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 The Crop Journal 這篇關於作物高通量表型組學的論文中，被引用的「植物表型組學（plant phenomics）」定義指出，其是在作物生育階段於生物個體（organism）層面進行的多維表型高通量、精確獲取與分析；請問該定義所涵蓋的表型層級具體有哪些？",
+    "answer": "該定義涵蓋六個層級：細胞（cell）、組織（tissue）、器官（organ）、單株（individual plant）、小區（plot）以及田間（field）層級。亦即強調在作物生育期間於這些由微觀到田間的不同尺度上進行多維表型的高通量精確獲取與分析。",
+    "pages": [
+     1
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在作物表型組學中，與衛星及有人駕駛飛機平台相比，無人機（UAV）表型平台在影像空間解析度上有什麼具體優勢？另外，UAV 上常見搭載哪些感測器？",
+    "answer": "UAV 表型平台彈性好、易操作、硬體成本低，且能提供空間解析度高達約每像素 1 公厘（~1 mm per pixel）的影像，遠高於衛星影像（文獻 [7]）。UAV 常見搭載的感測器包括可見光（RGB）相機、紅外熱像儀、LiDAR、多光譜相機與高光譜感測器。",
+    "pages": [
+     4
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在作物表型體學（crop phenomics）的資料標準化與管理中，文中提到哪兩個國際表型資料標準？其中縮寫 MI-APPE 的完整名稱是什麼，而這兩個標準是用什麼方式來描述表型實驗所需的中繼資料（metadata）？",
+    "answer": "文中提到的兩個國際表型資料標準是 ISA-Tab 系統（cropnet.pl/phenotypes）與 MI-APPE 系統；MI-APPE 全名為「Minimal Information about Plant Phenotyping Experiments」（植物表型體實驗最小資訊集）。這兩個標準都是使用本體（ontologies）來描述表型實驗所需的中繼資料，並為資料管理系統提供標準化的屬性清單。",
+    "pages": [
+     7
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在作物產量性狀高通量測定的相關研究中，Duan 等人（Duan et al.）開發的免人工（labor-free）水稻脫粒與性狀測定儀器，是依靠哪兩類感測器來運作、可以計算出哪些產量與籽粒性狀，其處理通量（throughput）又是多少？",
+    "answer": "該儀器以一個 RGB 相機加上一個重量感測器（weight sensor）來對水稻穗進行脫粒與性狀評估，可計算充實小穗（飽粒）數、粒長、粒寬以及千粒重。其通量約為每天 1440 株。",
+    "pages": [
+     9
+    ],
+    "type": "local"
+   },
+   {
+    "q": "在 The Crop Journal 第 9 卷（2021）633–645 頁這篇論文的致謝（Acknowledgments）中，該研究受到哪些基金支持？請具體列出國家重點研發計劃（National Key Research and Development Program of China）、國家自然科學基金（NSFC）以及中央高校基本科研業務費的項目編號，並說明是誰協助準備了圖件、來自哪個單位。",
+    "answer": "該研究由國家重點研發計劃（編號 2016YFD0100101-18 與 2020YFD1000904-1-3）、國家自然科學基金（31601216、31770397）以及中央高校基本科研業務費（2662019QD053、2662020ZKPY017）共同資助。致謝中感謝華中農業大學（Huazhong Agricultural University）的 Shi Jiawei（施佳偉）協助準備圖件。",
+    "pages": [
+     10
+    ],
+    "type": "local"
+   },
+   {
+    "q": "文中列舉了顯微、手持、固定式、移動式與UAV等多類作物表型平台，但除了零星提到的單一套裝價格（如200美元的多波段感測器）與單一設備的作業速度外，並未給出各平台的整機造價、每公頃作業成本或每日可處理小區數量的系統性比較；若要依「成本—通量」選擇平台，各平台的量化數據為何？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   },
+   {
+    "q": "UAV或地面表型平台自動估算的株高、葉面積指數、冠層覆蓋度與生物量等性狀，與人工田間測量或收獲後實測值相比，其相關係數（R²）與誤差（RMSE）分別為何？文中引用的多項研究均未報告此類驗證數據，實務上可接受的精度門檻是多少？",
+    "type": "absent",
+    "answer": "論文沒有提到。",
+    "pages": []
+   }
+  ]
+ },
+ "wiki": [
+  {
+   "q": "兩篇論文都在處理植物影像分析中標註資料有限、領域特殊的問題，但策略截然不同：Nakatani 等人（《Image recognition-based petal arrangement estimation》）是把花瓣（tepals）排列估計拆成多個子任務、盡量使用不需大量訓練資料的方法（GrabCut 分割、Harris 角點偵測重疊點、以合成花瓣重疊圖塊做 MAML 後設學習、再以圓形排列匹配比對 13 種已知排列）；Chen 等人（《Adapting Vision Foundation Models for Plant Phenotyping》）則是凍結大規模預訓練的 ViT 骨幹（MAE、DINO、DINOv2），只用 LoRA 參數高效微調或只訓練解碼器，在葉片計數、實例分割與病害分類上評估。請比較兩者面對「資料少」的做法與實驗結果上的限制差異。",
+   "answer": "Nakatani 等人因無法建立大資料集，刻意避免需要大量影像的端到端學習，改用免訓練的 GrabCut 與規則式 Harris 角點偵測，並用合成圖塊＋MAML 後設學習解決單朵花只能裁出極少圖塊的問題；其單獨評估各階段都不錯（偵測 IoU 0.939、分割 0.974、重疊點 F1 0.870、內外形準確率 0.849），但串接後因誤差逐級相乘，整體排列估計準確率僅 0.275，人工修正後才升到 0.711。Chen 等人則相反，直接借用網路規模預訓練的基礎模型，以凍結骨幹＋LoRA（或僅解碼器）做遷移，在葉片計數與木薯病害分類上 LoRA 一致優於僅調解碼器（如 DINOv2-LoRA 計數 MSE 1.63、病害測試準確率 89.7%），接近各任務 SoTA，並指出 LoRA 有助緩解資料稀缺、領域偏移與類別不平衡。兩者共同點是都靠「少資料也能學」的技巧來補足領域資料不足，但限制也不同：前者受限於規則式偵測與戶外光照造成的誤差累積，後者則發現葉片分割任務上 LoRA 未能超越僅調解碼器，可能是解碼器可訓練參數（約 20%）遠多於 LoRA（約 0.34%）所致。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "Chen 等人《Adapting Vision Foundation Models for Plant Phenotyping》是用凍結的 MAE/DINO/DINOv2 骨幹加上 LoRA 或僅解碼器微調（decoder tuning）來做葉計數、葉實例分割與病害分類；Williams 等人《Leaf only SAM》則是完全不用訓練，直接用 SAM 自動提示分割再加四道後處理規則（顏色、去除整株、形狀、去除多葉重疊）來分割馬鈴薯葉。請比較這兩種「適應基礎模型」的路線在葉實例分割上的做法差異、各自達到的效能（相對各自的對照模型），以及論文各自指出的限制原因。",
+   "answer": "Chen 等人屬於「參數高效微調」路線：骨幹凍結，只訓練解碼器（FPN+Mask RCNN，取自 ViTDet）或再加上 LoRA（rank 8，只改注意力裡的 query/value），在 CVPPP 2017 LSC 上 MAE-DT/MAE-LoRA 的 BestDice 約 0.88/0.87，接近 SoTA 的 LeafMask [20]（0.90），但 DINO 只有 0.82；他們指出 LoRA 在分割上沒有像葉計數、病害分類那樣帶來提升，可能是解碼器（FCN+Mask RCNN）的可訓練參數約佔全模型 20%，而 LoRA 只佔 0.34%，比例嚴重失衡。Williams 等人則是零樣本路線：用 32×32 網格點提示加多層裁剪跑 SAM，再靠後處理規則篩掉非葉物件，測試集上 AP50 73.9、AR50 73.1、DSC 0.700，明顯低於在馬鈴薯資料上微調的 Mask R-CNN（AP50 84.4、AR50 87.9、DSC 0.871），但完全不需要標註資料；其限制是 SAM 不會判斷物件類別，會把整株植物、非植物物件與多片葉子一起分割出來，需要靠後處理補救，且與葉面積、乾重的相關性（r=0.74、0.625）也弱於人工標註（0.903、0.951）與 Mask R-CNN（0.936、0.930）。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "《Leaf only SAM: A segment anything pipeline for zero-shot automated leaf segmentation》以 SAM 加上顏色、去除整株、形狀、去多重葉等後處理規則，在馬鈴薯葉片上做到零樣本（不需訓練資料）的葉片實例分割，並與在小型馬鈴薯資料集上微調的 Mask R-CNN 比較；《Translating High-Throughput Phenotyping into Genetic Gain》則是一篇回顧，論述高通量田間表型如何透過遺傳增益公式（選擇強度、選擇準確度、遺傳變異、縮短週期）影響育種進展，並討論感測工具、低成本 RGB 方案、空間變異處理與作物品種模型。請比較這兩篇文章在「如何處理標註／手動量測成本」與「如何驗證其方法價值」上的做法與限制有何異同。",
+   "answer": "在標註成本上，Leaf Only SAM 完全不用訓練資料，靠 SAM 全自動分割加四個人工規則後處理來濾掉非葉物件，代價是測試集 AP50 73.9、AR50 73.1，低於微調 Mask R-CNN 的 84.4 與 87.9，且其像素數與葉面積、乾重的相關（r = 0.74、0.625）也弱於人工標註（0.903、0.951）與 Mask R-CNN（0.936、0.930）；Araus 等人則指出手動量測主觀、易誤、缺乏重複性，會降低性狀遺傳力與選擇準確度，但也提醒先進的監督式演算法本身就需要對龐大資料做手動標記，因此主張低成本工具（如 RGB 影像、手機 App、無人機）、空間變異的先驗／後驗處理與作物品種模型整合。驗證方式上，Leaf Only SAM 只用影像分割指標（AP、AR、DSC）與物理量測的相關性來證明好壞，屬於影像處理層面的驗證；Araus 的回顧則把表型放在遺傳增益與育種流程（田間試驗管理、G×E、決策支援）的框架下評估，強調只有當投入資源能換取實際遺傳增益時，育種者才會採用。兩者共同点是都承認精確且低成本的表型是關鍵瓶頸，也都承認自動化方法目前仍難完全取代人工標註／微調模型的準確度。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "Araus 等人（2018）的綜述《Translating High-Throughput Phenotyping into Genetic Gain》在討論如何把田間高通量表型鑑定轉化為育種遺傳增益時，批評了育種計畫中仍以人工目測為主的性狀調查；UPOV 測試指南 TG/213（Phalaenopsis 蝴蝶蘭 DUS）則規範品種差異性、一致性、穩定性測試中各性狀的觀察與記錄方式。請問這兩份文件在「目測（visual）與量測（measurement）的取捨」以及「環境與重複（生長週期、地點）如何影響觀察結果可信度」上，立場與做法有何相似與相異？",
+   "answer": "兩者都承認目測與量測各有定位，但出發點不同：綜述指出人工測量主觀、易有人為誤差、缺乏穩健性與可重複性，且肉眼評分無法捕捉植株生理狀態（如無法區間 cosmetic 與 functional stay-green，也低估人工接種玉米條紋病毒試驗的產量損失），因此主張以遙感、影像分析等高通量工具降低誤差、提高遺傳率與選擇準確度並節省成本；UPOV 指南則把觀察方法系統化為 VG/VS（專家感官判斷，含嗅、味、觸，並可使用圖表、標準品種、並列比較及色票等非線性圖表）與 MG/MS（以校正過的線性尺度客觀量測，如尺、秤、測色儀、日期、計數），且在性狀表中並列 VG/MS 等組合，由 TGP/9 指引如何選擇。環境與重複的處理上，綜述強調田間空間變異與 G×E 會膨大實驗誤差變方、降低性狀遺傳率與基因體預測準確度，需擴大試驗網絡並以空間分析（如張量積懲罰樣條 P-splines）等事前或事後方法校正；UPOV 指南則規定測試通常僅在一個地點、最短為單一生長週期，但為確認差異足夠穩定建議至少在兩個獨立生長週期觀察，並要求在能確保品種相關性狀表現的條件下進行（顏色判定須用符合 CIE D6500 的人工日光箱或無直射光的正中午，並置於白色背景前比對色票）。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "UPOV TG/213（蝴蝶蘭 DUS 測試指南）對花瓣、萼片之長度與寬度等性狀所規定的觀察方法與取樣方式，與楊意等以 MAS-YOLO 分割加 Pix2PixHD-CA 生成來自動提取蘭花花朵器官長、寬、面積的做法，在資料來源、觀測方式與精度驗證上有何異同？",
+   "answer": "相同點在於兩者都以花朵器官（萼片、花瓣）的長度與寬度作為表型性狀：TG/213 將花瓣長度（性狀50）、花瓣寬度（51）、中萼片長度（25）與寬度（26）列為數量性狀（QN），以 VG/MS 方式觀察，並依第8.1節(c)規定在花朵完全展開且50%開花時觀花、差異性判定需在每品種8株（或8個部位）上觀察，材料最少9株、通常一個生長週期即可。不同點在於 TG/213 屬人工視覺或線性量測的標準化描述，未提供精度指標；楊意等則以手機於18 cm距離拍攝520張自然狀態花朵影像（標註3 865個實例）訓練 MAS-YOLO（F1 0.962、參數8.95 M），再用1 500組「偏差—完整展平」配對影像訓練 Pix2PixHD-CA，以 Canny 邊緣加最小外接矩形取長寬、以輪廓內像素和取面積，與 ImageJ 量得的展平真值比較，得 R² 0.928、0.895、0.937，RMSE 1.45 mm、0.25 mm、14.87 mm²，實地測試 R² 仍維持在0.877以上。限制上，TG/213 強調在受控條件下（如人工日光 D6500、無直射光）比對色卡以確保性狀表現一致，而該研究指出直接對分割後形態取參數與真值 R² 不足0.7，故必須先經生成模型做形態展平恢復，且實地測試精度略低於資料集測試結果。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "兩篇都在方法鏈中用到 GAN，但定位不同：蘭花那篇（MAS-YOLO 分割 + Pix2PixHD-CA 生成）是把有監督 GAN 當作「偏差器官→完整展平器官」的形態修復／還原模組，直接接在實例分割之後作為表型量測的前處理；而 CNN 植物表型綜述則主要把 GAN 當成緩解標註不足的合成資料增廣工具（如 ARGAN 以 CycleGAN 遷移病斑、規則式生成器搭配 c-GAN 做葉片實例分割與計數）。請比較兩者使用 GAN 的目的、對「有監督 vs. 無監督」的取捨，以及各自承認的限制有何不同。",
+   "answer": "蘭花論文中 GAN 是用來做幾何形態還原：作者明確指出無監督模型（CycleGAN、U-GAT-IT）因缺乏成對資料的幾何約束，生成結果與真實值的 R² 最高僅 0.055，且會把萼片生成為花瓣、尺寸與個體差異失真，因此改用有監督的 Pix2PixHD 並在 G2 生成器末端嵌入 CA 機制，使長、寬、面積的 R² 提升到 0.928、0.895、0.937（RMSE 1.45 mm、0.25 mm、14.87 mm²）；其代價是需要 1 500 組嚴格配對的「偏差—展平」影像，加上 520 張自然影像、3 865 個人工標註實例，且實地測試時 R² 略降至 0.919、0.877、0.931。相對地，綜述把 GAN 定位為資料增廣／合成標註的手段（ARGAN、規則式生成器＋c-GAN 混合），目的是解決標註瓶頸——綜述指出標註需領域知識、進階影像視覺線索少、實例級與像素級標註極耗時，並列為降低標註成本的四種策略之一（遷移學習、主動學習、群眾外包、GAN），但同時提醒 GAN 訓練門檻高、合成資料的泛化能力仍待驗證。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "第一篇綜述（Convolutional Neural Networks for Image-Based High-Throughput Plant Phenotyping: A Review）把「標註資料」列為深度學習在植物表型的主要瓶頸，並提出遷移學習、主動學習、群眾外包與 GAN 合成資料四種降本策略；第二篇（Boosting crop disease recognition via automated image description generation and multimodal fusion）則用大型多模態模型（LLaVA、CogAgent）搭配 Zero-Shot CoT 提示自動生成影像文字描述（AIDG），從只有影像的 PlantDoc 構造 image–text 對。請比較兩者降低標註成本的路線有何本質差異，並說明各自仍留下哪些限制（可從綜述提到的標註三大挑戰與第二篇的實驗結果談）。",
+   "answer": "綜述的降本路線主要仍在「減少或擴充影像標註」：遷移學習假設 ImageNet/MS COCO 學到的濾波器可共用（但植物表型是否相似是關鍵問題）、主動學習只標最有貢獻的樣本、群眾外包（AMT、CrowdFlower），以及用 GAN／Cycle-GAN（如 ARGAN）或規則式生成器合成影像與標註，但綜述也指出 GAN 訓練門檻高、合成資料的泛化能力仍待驗證，且物件偵測與分割需實例級與像素級標註、極其耗時。第二篇走的是「免除文字標註」：不改影像標籤，而是用 LMM 自動為既有影像生成結構化描述，宣稱單張 A100 每小時約可處理 1200 張、比人工標註快約 58 倍，並以此讓 CLIP (ViT-L/14)+PVD 達到 F1 70.76%、LLaVA+ResNet50+LSTM 達 66.38%。但其限制仍在影像端：混淆矩陣顯示番茄葉細菌性斑點、Septoria 葉斑、早疫病等視覺相似病害常被誤判為番茄黃病毒，作者認為需引入病斑級分割或領域視覺先驗；這也呼應綜述把語義／實例分割列為逆境表型未來方向、但受限於像素級標註成本的判斷。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "Xiong 等人（2025）的《Boosting crop disease recognition via automated image description generation and multimodal fusion》提出一套 AIDG 框架：用大型多模態模型（LLaVA-v1.6、CogAgent）搭配 Zero-Shot CoT 提示，從只有影像的 PlantDoc 自動生成結構化病害描述，再與視覺特徵融合（ResNet50+LSTM 或 CLIP(ViT-L/14)+PVD），最佳結果為 CogAgent+CLIP(ViT-L/14)+PVD 的 F1 70.76%；另一篇《Foundation models in smart agriculture: Basics, opportunities, and challenges》則是回顧性論文，梳理語言、視覺、多模態與強化學習四類基礎模型在農業的應用，並指出零樣本直接套用 FM 會因分佈偏移而效能不足（如 Leaf Only SAM 的 recall 63.2%、precision 60.3%，低於微調後 Mask R-CNN 的 78.7%、74.7%）、MFM 在農業仍以文字-影像問答為主、以及計算成本與邊緣部署困難等挑戰。請比較：AIDG 論文的設計（AIDG 自動生成文字、PVD 判別式投影、微調而非純零樣本分類）如何回應回顧文提到的「零樣本泛化不足／需領域適應」與「部署效率」兩項挑戰？兩者在實驗評估方式上有何根本差異？",
+   "answer": "在領域適應方面，AIDG 論文並未讓 CLIP 以零樣本方式直接分類，而是用 LMM 加上結構化 Zero-Shot CoT 提示自動生成病害描述以補足文字模態，再對 CLIP 特徵做微調並接上 PVD 判別式投影模組；其消融實驗顯示 PVD 對高容量骨幹有效（ViT-L/14 的 F1 由 67.99% 升至 70.76%、ViT-B/16 升 1.22），但對 ViT-B/32 反而下降（65.90%→63.89%），呼應回顧文所述「FM 效益依賴骨幹容量與分佈偏移」的觀點。在部署效率方面，AIDG 論文報告 CLIP-ViT-B/32 訓練時間最短（60.47 分鐘）、尖峰記憶體僅 1.07 GB、推論達 990.5 FPS，適合邊緣部署，而 ViT-L/14 效能最佳但計算成本最高，這與回顧文以 MobileSAM（小 60 倍）、FQ-ViT（1/4 記憶體、精度損失約 1%）等輕量化方案解決邊緣部署的論述一致。評估方式的差異在於：AIDG 論文是在 PlantDoc（13 種作物、18 類病害，80:20 訓練/測試切分）上以 accuracy、precision、recall、F1 做統一基準比較，並用五個隨機種子（42、77、0、999、9999）與成對 t 檢定驗證顯著性；回顧文則無統一資料集與指標，而是彙整各任務各自的指標（如分割的 mIoU、生成的 FID、分類的準確率）來橫向比較不同基礎模型。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "Song et al. (2021, The Crop Journal) 綜述高通量表型組體技術與平台（顯微、地面可攜／固定／移動式、空載 UAV 與衛星），並整理深度學習在作物性狀辨識、雜草與病蟲害偵測、產量預測及非生物／生物逆境抗性上的應用；另一篇《Foundation models in smart agriculture: Basics, opportunities, and challenges》則回顧語言、視覺、多模態與強化學習四類基礎模型（BERT/GPT、SAM、CLIP/BLIP、Gato/AdA）在農業的應用與挑戰。兩文都指出深度學習在農業受限於標註資料不足，但各自提出的解法有何不同？請比較兩者在「緩解資料不足／資料分散」與「模型實際部署」上的思路異同。",
+   "answer": "The Crop Journal 認為 DL 通常需要大量資料訓練，而該領域資料集共享不足導致資料收集費時且困難，因此主張建立資料標準（ISA-Tab、MI-APPE）與資料管理／整合系統（CropSight、PHIS、SensorDB、Planteome），並以多感測器融合、地面平台與 UAV 平台結合來提升資料量與品質，同時強調需要田間智慧表型機器人與多學科合作。基礎模型論文則主張改由在大量跨領域、跨模態資料上以自監督學習預訓練，僅需極少微調甚至零樣本即可完成下游任務，資料不足可借助生成式模型、聯邦學習、UAV/UGV 自動收集與時間序列分析緩解；但它同時提醒零樣本直接套用會因分佈偏移而效能下降（Williams et al. 的 Leaf Only SAM 對馬鈴薯葉片 recall 63.2%、precision 60.3%，低於微調後 Mask R-CNN 的 78.7%、74.7%），部署面則以 MobileSAM（比原 SAM 小 60 倍以上）、FQ-ViT（1/4 記憶體、精度損失約 1%）、SqueezeLLM（3/16 參數、2.3 倍加速）與 MLC LLM 邊緣運算來解決，並另提出計算成本高昂、可解釋性不足與能力建設等 FM 特有挑戰。",
+   "pages": [],
+   "type": "cross"
+  },
+  {
+   "q": "兩篇都在處理「植物影像辨識」，但目標與做法不同：Nakatani 等人（Front. Plant Sci. 2024）是用影像辨識推定銀蓮花（Anemone）花瓣／花被片的內外包排列，Song 等人（Crop Journal 2021 回顧）則是在整理作物高通量表型平台與深度學習應用。請問 Nakatani 等人為什麼不採用 Song 等人回顧中常見的端到端 CNN 做法（如 YOLO、Faster R-CNN 直接計數或預測性狀），而改成「YOLO v5 微調＋GrabCut＋Harris 角點＋合成圖塊 MAML 元學習＋循環排列匹配」的管線？兩者在資料量限制與準確率上的結果與未來建議有何異同？",
+   "answer": "Nakatani 等人的限制在於資料：他們只有 3,942 張銀蓮花屬花朵影像，且每朵花最多只能裁出 6～7 個重疊圖塊、花被片形狀與顏色多樣性又不足，因此無法訓練「影像輸入→排列輸出」的端到端分類器，只能改用少量資料即可的微調 YOLO v5 做花朵偵測、免訓練的 GrabCut 做分割、Harris 角點偵測重疊點，再用合成圖塊搭配 MAML 元學習做 L/R 內外包分類，最後以循環排列與編輯距離（含旋轉、翻轉）比對 13 種已知排列型。結果是各單一步驟準確率都不錯（偵測 IoU 0.939、分割 0.974、重疊偵測 F1 0.870、內外包 0.849），但整合後排列推定準確率只有 0.275，經人工修正後提升到 0.711（每朵花平均 48 秒）。相對地，Song 等人的回顧指出 CNN、YOLO、Faster R-CNN 等深度學習已在稻穗計數、產量預測、病蟲識別等大資料任務上達成高準確度，但同樣點出「資料集共享不足導致資料收集耗時困難」的問題，並建議建立資料標準（ISA-Tab、MIAPPE）與分析平台、以人工修正累積標註資料，未來再過渡到端到端模型——也就是說，兩篇都承認資料量是瓶頸，Nakatani 等人用元學習與人工修正來繞過它，Song 等人則把人工修正與資料共享視為未來走向端到端模型的途徑。",
+   "pages": [],
+   "type": "cross"
+  }
+ ]
 }

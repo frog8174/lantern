@@ -11,9 +11,14 @@ from . import config, db, llm
 _plain = logging.Formatter()  # 只拿來排 traceback
 
 
+def _task(record: logging.LogRecord) -> str | None:
+    """哪個功能：extra={"task": …}，或 llm.stream_chat 標在例外上的（traceback 裡的，或當成參數寫進訊息的）。"""
+    args = record.args if isinstance(record.args, tuple) else ()
+    return next((t for x in (record, (record.exc_info or (None, None))[1], *args) if isinstance(t := getattr(x, "task", None), str)), None)
+
+
 def _ctx(record: logging.LogRecord) -> tuple:
-    uid, pid = llm.usage_ctx.get()
-    return uid, pid, getattr(record, "task", None)  # task 由 extra={"task": …} 帶進來
+    return *llm.usage_ctx.get(), _task(record)
 
 
 class JsonFormatter(logging.Formatter):

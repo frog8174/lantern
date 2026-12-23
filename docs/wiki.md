@@ -27,9 +27,9 @@ wiki_ingested (workspace_id, paper_id, ingested REAL, PRIMARY KEY (workspace_id,
 - 頁面互連：`[[slug]]` 或 `[[slug|顯示文字]]`
 - 引用原文：`[[paper:<pid>#p<n>]]`
 
-## 更新流程（後端，`features.py` 放 prompt）
+## 更新流程（後端 `features.py`，提示詞在 `prompts.py`）
 對每篇未整理的論文：
-1. 取材：標題、摘要；有快取的 summary 就用，沒有就用 `features` 既有方式取全文或前幾頁（受 context 上限控制）。
+1. 取材：標題、摘要；有快取的 summary 就用，沒有就取全文；太長的論文用逐章重點（docs/chat-rag.md）。
 2. 規劃：LLM 回 JSON：`{paper_page: {title, markdown}, concepts: [{slug, title, note}]}`，給它現有頁面的 slug/title 清單，優先沿用既有概念頁（避免同義重複頁）。
 3. 每個概念頁：給舊 markdown（沒有就空）+ 這篇的重點，LLM 回整頁新 markdown（合併，不是附加），保留舊引用。
 4. 全部論文處理完，重寫 `index`。
@@ -65,9 +65,18 @@ wiki_ingested (workspace_id, paper_id, ingested REAL, PRIMARY KEY (workspace_id,
 **流程（先查 wiki，不做向量 RAG）**
 1. 頁面挑選：wiki 全文估計放得進 context（沿用 features 的 token 估算與 `LLM_CONTEXT_TOKENS` 規則）就全部帶上；
    放不下就把每頁 slug、title、前 300 字給 LLM，請它挑最多 6 頁（`complete_json`）。
-2. 補原文：從挑中頁面的 `sources` 論文，用 `retrieval.search(pid, question, k=4)` 各取段落，標成 `[[paper:<pid>#p<n>]]` 可引用的來源。
+2. 補原文：從挑中頁面的 `sources` 論文，挑被最多頁面引用的 5 篇，用 `reading.look()` 各讀相關的完整小節，標成 `[[paper:<pid>#p<n>]]` 可引用的來源。
 3. 回答：系統規則同 `WIKI_RULES`（語言、引用、連結格式、不捏造；wiki 沒寫到就明說）；可用 `[[slug]]` 指向 wiki 頁。
    帶最近 10 則對話。task 名稱 `wiki`（沿用 `LLM_MODEL_WIKI`）。
+
+評測（`uv run python -m eval.wiki_eval`，qwen4，10 篇論文建成一個主題、50 題，2026-12-23）：
+
+| 做法 | 平均分 | 數字答到 | 頁碼標對 | 內容（token，中位數） | 秒 |
+|---|---|---|---|---|---|
+| 以前：每篇來源論文各取 4 小段 | 1.86 | 92% | 93% | 133k | 64 |
+| 現在：相關頁面＋最多 5 篇的完整小節 | 1.90 | 96% | 97% | 25k | 38 |
+
+已知問題：50 題有 1 題沒讀到該讀的那篇，因為那 5 篇是照「被幾頁引用」挑的，不是照和問題的關係。
 
 **資料表**：`wiki_messages (id INTEGER PK AUTOINCREMENT, workspace_id, role, content, created)`；刪 workspace 一併刪。
 

@@ -112,6 +112,7 @@ def test_summary_cached(papers, client):
     a, _, err = sse(client, "GET", f"/api/papers/{pid}/summary")
     b, _, _ = sse(client, "GET", f"/api/papers/{pid}/summary")
     assert err is None and a and a == b
+    assert client.get(f"/api/papers/{pid}").json()["summary"] == a  # 打開論文就帶上，不必再按一次
 
 
 def test_auto_highlight_finds_sentence(papers, client):

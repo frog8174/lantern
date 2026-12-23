@@ -14,7 +14,9 @@ import base64
 import json
 import logging
 import re
+import time
 import weakref
+from contextlib import aclosing
 from contextvars import ContextVar
 from typing import AsyncIterator
 
@@ -23,7 +25,7 @@ import httpx
 import openai
 from openai import AsyncOpenAI
 
-from . import config, db, settings
+from . import config, db, settings, zh
 
 usage_ctx: ContextVar[tuple[str | None, str | None]] = ContextVar("usage_ctx", default=(None, None))
 
@@ -127,6 +129,8 @@ def _build(model: str, messages: list, stream: bool, adj: tuple[str, ...], kw: d
     default_max = cfg["max_tokens"] if cfg else config.LLM_MAX_TOKENS
     p["temperature"] = kw.get("temperature", default_temp)
     p["max_tokens"] = kw.get("max_tokens", default_max)
+    if reasoning != "off":  # 呼叫端給的上限是「回答多長」；會思考的模型把思考也算進去，不放寬就可能只思考、沒有回答
+        p["max_tokens"] = max(p["max_tokens"], default_max)
     top, extra = _reasoning_params(reasoning, host)
     if "no_reasoning" in adj:
         top, extra = {}, {k: v for k, v in extra.items() if k == "chat_template_kwargs"}
@@ -237,7 +241,9 @@ def route(task: str, cfg: dict | None = None) -> tuple[str, AsyncOpenAI, str]:
     return c["provider"], client, spec
 
 
-async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, **kw) -> AsyncIterator[str]:
+async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, quick: bool = False, **kw) -> AsyncIterator[str]:
+    """quick：推理強度是「自動」時不思考；使用者自己指定的強度照用。"""
+    from . import prompts  # prompts 要讀這裡的設定，放在上面會互相匯入
     if config.LLM_MOCK:
         for word in _mock_answer(messages).split(" "):
             yield word + " "
@@ -245,8 +251,22 @@ async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, **k
     c = current_cfg(cfg)
     provider, client, model = route(task, cfg=c)
     reasoning = c["task_reasoning"].get(task) or c["reasoning"]
-    async for text in _stream(client, model, messages, provider=provider, reasoning=reasoning, task=task, cfg=c, **kw):
-        yield text
+    if quick and reasoning in ("", "auto"):
+        reasoning = "off"
+    try:
+        # aclosing：呼叫端提早停下來時（聊天要再找一次），連線馬上關掉，不等垃圾回收
+        async with aclosing(_stream(client, model, messages, provider=provider, reasoning=reasoning, task=task, cfg=c, **kw)) as out:
+            fix = zh.Stream() if prompts.wants_traditional(messages) else None
+            async for text in out:
+                if fix:
+                    text = fix.feed(text)
+                if text:
+                    yield text
+            if fix and (rest := fix.end()):
+                yield rest
+    except Exception as e:
+        e.task = task  # 錯誤在別處才記錄；帶著功能名稱走，後台才知道是哪個功能壞了（backend/log.py）
+        raise
 
 
 async def _stream(client: AsyncOpenAI, model: str, messages: list, *,
@@ -263,18 +283,18 @@ async def _stream(client: AsyncOpenAI, model: str, messages: list, *,
     usage_info = None
     used_model = model
     async with _slots(c):
-        resp = await _create(client, model, messages, stream=True, cfg=c, reasoning=reasoning, **kw)
-        async for chunk in resp:
-            if getattr(chunk, "model", None):
-                used_model = chunk.model
-            if getattr(chunk, "usage", None):
-                usage_info = chunk.usage
-            if not chunk.choices:
-                continue
-            delta = chunk.choices[0].delta.content or ""
-            text = stripper.feed(delta)
-            if text:
-                yield text
+        async with await _create(client, model, messages, stream=True, cfg=c, reasoning=reasoning, **kw) as resp:
+            async for chunk in resp:
+                if getattr(chunk, "model", None):
+                    used_model = chunk.model
+                if getattr(chunk, "usage", None):
+                    usage_info = chunk.usage
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content or ""
+                text = stripper.feed(delta)
+                if text:
+                    yield text
     tail = stripper.flush()
     if tail:
         yield tail
@@ -454,10 +474,11 @@ async def ocr_image(image_data_url: str) -> str:
     """掃描頁 → 文字。走 OCR_* 設定（預設就是視覺模型）。"""
     if config.LLM_MOCK:
         return "（MOCK OCR）這是掃描頁面轉寫出來的假文字。Attention is all you need."
+    from . import prompts  # prompts 要讀這裡的設定，放在上面會互相匯入
     c = current_cfg()
     messages = [{"role": "user", "content": [
         {"type": "image_url", "image_url": {"url": image_data_url}},
-        {"type": "text", "text": c["ocr_prompt"]},
+        {"type": "text", "text": c["ocr_prompt"] or prompts.system("ocr")},
     ]}]
     parts = [t async for t in stream_chat(messages, task="ocr", cfg=c, temperature=0.0, max_tokens=4096)]
     return "".join(parts).strip()
@@ -515,10 +536,11 @@ async def check(role: str, cfg: dict | None = None) -> dict:
         "base_url": str(_claude(c).base_url if claude else client.base_url),
         "model": f"{provider}:{model}" if provider != c["provider"] else model,
     }
+    t0 = time.monotonic()
     try:
         if role == "embed":
             resp = await client.embeddings.create(model=model, input=["ping"])
-            return info | {"ok": True, "dim": len(resp.data[0].embedding)}
+            return info | {"ok": True, "ms": round((time.monotonic() - t0) * 1000), "dim": len(resp.data[0].embedding)}
         content: list | str = "只回覆 OK 兩個字"
         if role in ("vlm", "ocr"):
             content = [
@@ -531,7 +553,7 @@ async def check(role: str, cfg: dict | None = None) -> dict:
                 provider=provider, cfg=c, max_tokens=16,
             )
         ]
-        info = info | {"ok": True, "reply": "".join(parts).strip()[:40]}
+        info = info | {"ok": True, "ms": round((time.monotonic() - t0) * 1000), "reply": "".join(parts).strip()[:40]}
         adj = _learned.get((str(client.base_url), f"{model}|{c['reasoning']}"))
         return info | ({"adjusted": list(adj)} if adj else {})
     except Exception as e:
@@ -577,6 +599,6 @@ def _mock_json(messages: list):
                 "concepts": [{"slug": "mock-concept", "title": "Mock Concept", "note": "MOCK 重點"}]}
     if "qa_page" in prompt:
         return {"title": "MOCK 問答", "markdown": "# MOCK 問答\n（MOCK）整理後的問答"}
-    if "highlight" in prompt.lower():
+    if "novelty" in prompt:
         return {"novelty": [], "method": [], "result": []}
     return {"outline": []}

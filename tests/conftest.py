@@ -34,6 +34,7 @@ TMP = Path(tempfile.mkdtemp(prefix="lantern-test-"))
 os.environ.update({
     "LANTERN_NO_DOTENV": "1",           # 不讀專案的 .env：個人的模型、金鑰設定不能影響測試
     "LLM_MOCK": "false",
+    "AUTH_MODE": "dev",                 # 沒設時是 password；測試用選使用者的登入
     "LLM_BASE_URL": f"http://127.0.0.1:{PORT}/v1",
     "LLM_API_KEY": fake_api.API_KEY,
     "LLM_MODEL": "strict-model",        # 不收 chat_template_kwargs、max_tokens
@@ -133,7 +134,7 @@ def sse(client, method: str, path: str, body: dict | None = None) -> tuple[str, 
                 msg = json.loads(line)
                 if "error" in msg:
                     err = msg["error"]
-                else:
+                elif "t" in msg:  # 沒有 t 的是附加資訊（例如聊天的「這次讀了哪裡」）
                     text += msg["t"]
                     events.append(msg["t"])
     return text, events, err

@@ -4,3 +4,7 @@
 graphify-out/ export-ignore
 CLAUDE.md export-ignore
 skills-lock.json export-ignore
+# 打包好的外部程式：一個位元都不要動
+frontend/vendor/*.min.js -text
+frontend/vendor/codemirror.js -text
+frontend/vendor/katex/** -text

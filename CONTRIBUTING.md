@@ -28,7 +28,7 @@ uv run pytest
 ## 介面
 
 - 視覺規範在 [docs/design.md](docs/design.md)：燈光色只代表目前位置與焦點，朱色只用在刪除與錯誤，中文最小 14px，不用中點分隔。
-- 管理後台與部分控制項用 [Master UI](https://ui.master.co)（`frontend/vendor/master-ui.css`，只在 `class="mui"` 的區塊內生效）。要加元件時改 `scripts/vendor_master_ui.py` 的清單後重跑，不要手改 vendor 檔。
+- 主介面的部分控制項用 [Master UI](https://ui.master.co)（`frontend/vendor/master-ui.css`，只在 `class="mui"` 的區塊內生效）。要加元件時改 `scripts/vendor_master_ui.py` 的清單後重跑，不要手改 vendor 檔。
 
 ## 不要提交
 

@@ -1,50 +1,30 @@
-"""每個功能 = 一組 prompt + 要給模型看的上下文。
+"""每個功能 = 一段提示詞（prompts.py）+ 要給模型看的上下文（這裡）。
 
 Moonlight 的「Context-aware」其實就是：不只丟你選的那句話，
 還附上論文標題、摘要、所在頁面的前後文，模型才知道這個術語在這篇裡的意思。
-這裡集中管理這些 prompt，要調整語氣、輸出格式都改這支檔案就好。
 """
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
+from contextlib import aclosing
 from typing import AsyncIterator
 
 import httpx
 
-from . import config, db, llm, retrieval
+from . import config, crypto, db, llm, prompts, reading, retrieval
 from .pdf_parse import find_text_rects
-
-def _lang() -> str:
-    return llm.current_cfg()["target_lang"]
-
-
-def _zh_rule(lang: str | None = None) -> str:
-    lg = lang or _lang()
-    if "繁體" in lg or "台灣" in lg:
-        return f"一律使用{lg}，不可出現簡體字。"
-    return f"一律使用{lg}回答。"
-
-
-def _system() -> str:
-    lg = _lang()
-    return (
-        "你是一位耐心、嚴謹的研究同事，正在陪使用者讀一篇學術論文。"
-        f"一律使用{lg}回答；專有名詞第一次出現時保留英文原文，例如「注意力機制（attention）」。"
-        "數學式用 LaTeX，行內用 $...$，獨立式用 $$...$$。"
-        "只根據論文內容回答；論文沒寫的要明說「論文中沒有提到」，不要編造。"
-        + _zh_rule(lg)
-    )
 
 
 def _ctx_tokens() -> int:
     return llm.current_cfg()["context_tokens"]
 
 
-def _est_tokens(text: str) -> int:
-    return len(text) // 3  # 粗估：英文約 4 字元/token，中文約 1.5，取中間值
+_est_tokens = reading.tokens
 
 
 def _pages_text(paper: dict, pages: range) -> str:
@@ -65,6 +45,15 @@ def full_text_fits(paper: dict) -> bool:
     return total < _ctx_tokens() * 0.6  # 留 40% 給問題與回答
 
 
+def _room() -> int:
+    """這個模型一次最多放多少論文內容；上下文小的模型（自架 8k、32k）也要留位置給問題與回答。"""
+    return int(_ctx_tokens() * 0.6)
+
+
+def _whole_ok(paper: dict) -> bool:
+    return sum(_est_tokens(p) for p in paper["meta"]["pages"]) <= min(reading.WHOLE, _room())
+
+
 def local_context(paper: dict, page: int) -> str:
     """選字解釋用：標題 + 摘要 + 所在頁與前後一頁。"""
     return _header(paper) + "\n\n" + _pages_text(paper, range(page - 1, page + 2))
@@ -77,35 +66,20 @@ def _history_block(history: str) -> str:
 
 
 def explain_messages(paper: dict, selection: str, page: int, question: str = "", history: str = "") -> list:
-    task = (f"使用者針對這段問：{question}\n請根據論文內容回答，精簡為主。" if question else
-            "請解釋這段在這篇論文中的意思：\n"
-            "1. 用白話說明它在講什麼\n"
-            "2. 若有術語或符號，逐一解釋它們在本文中的定義\n"
-            "3. 若是公式，說明每個變數代表什麼、這條式子的直覺\n"
-            "4. 它在整篇論文的論證中扮演什麼角色\n"
-            "第一行用「## 」寫一個 15 字內的標題，精簡為主，不要重述原文。")
+    ask = f"使用者的提問：{question}" if question else "請解釋這段。"
     return [
-        {"role": "system", "content": _system()},
+        {"role": "system", "content": prompts.system("explain")},
         {"role": "user", "content":
-            f"{local_context(paper, page)}\n\n"
-            f"---\n使用者在第 {page + 1} 頁選取了這段：\n「{selection}」{_history_block(history)}\n\n{task}"},
+            f"{_fence(paper, local_context(paper, page))}\n\n"
+            f"使用者在第 {page + 1} 頁選取了這段：\n{_fence(paper, selection)}{_history_block(history)}\n\n{ask}"},
     ]
 
 
-def translate_messages(paper: dict, selection: str, page: int) -> list:
-    lg = _lang()
+def translate_messages(paper: dict, selection: str) -> list:
+    """選取的段落或整頁都用這個。"""
     return [
-        {"role": "system", "content":
-            f"你是學術翻譯。把使用者給的論文段落翻成{lg}。"
-            "術語採用該領域慣用譯名，必要時括號附英文；公式與引用編號原樣保留。只輸出譯文。" + _zh_rule(lg)},
-        {"role": "user", "content":
-            f"（背景：論文《{paper['meta']['title']}》）\n\n要翻譯的段落：\n{selection}"},
-    ]
-
-
-def page_translate_messages(paper: dict, page: int) -> list:
-    return translate_messages(paper, paper["meta"]["pages"][page], page) + [
-        {"role": "system", "content": "依段落分段輸出，保留章節標題。"}
+        {"role": "system", "content": prompts.system("translate")},
+        {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}\n\n要翻譯的段落：\n{_fence(paper, selection)}"},
     ]
 
 
@@ -144,13 +118,9 @@ async def stream_block_translation(paper: dict, blocks: list[dict]) -> AsyncIter
                     await queue.put({"i": i, "tr": f"（MOCK 譯文）{t[:60]}"})
                 return
             src = "\n\n".join(f"<<{i}>> {t}" for i, t in batch)
-            lg = _lang()
             msgs = [
-                {"role": "system", "content":
-                    f"你是學術翻譯。把論文段落翻成{lg}。術語用該領域慣用譯名，必要時括號附英文；"
-                    "公式、引用編號、變數名原樣保留。"
-                    "每段開頭保留原本的 <<編號>> 標記，一段對一段，不要合併、不要省略、不要加任何說明。" + _zh_rule(lg)},
-                {"role": "user", "content": f"（論文《{paper['meta']['title']}》）\n\n{src}"},
+                {"role": "system", "content": prompts.system("blocks")},
+                {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}\n\n要翻譯的段落：\n{_fence(paper, src)}"},
             ]
             buf, last = "", None
             async for piece in llm.stream_chat(msgs, task="translate", max_tokens=4096):
@@ -185,10 +155,7 @@ async def align_span(src: str, dst: str, quote: str) -> str:
     if config.LLM_MOCK:
         return dst[: max(1, len(dst) // 3)]
     msgs = [
-        {"role": "system", "content":
-            "你負責中英對照論文的對齊。給你段落 A、它的對照段落 B，以及 A 裡的一段引文。"
-            "只輸出 B 裡跟引文意思對應的那一段，必須從 B 逐字複製（連標點都一樣），"
-            "不要加引號、不要說明。找不到對應就輸出空白。"},
+        {"role": "system", "content": prompts.system("align")},
         {"role": "user", "content": f"A：\n{src}\n\nB：\n{dst}\n\n引文：\n{quote}"},
     ]
     try:
@@ -200,49 +167,47 @@ async def align_span(src: str, dst: str, quote: str) -> str:
 
 
 def image_messages(paper: dict, image_data_url: str, page: int, question: str, history: str = "") -> list:
-    q = question or "請解釋這張圖（或這條公式）：它呈現什麼、怎麼讀、和論文主張的關係。"
+    ask = f"使用者的提問：{question}" if question else "請解釋這張圖或公式。"
     return [
-        {"role": "system", "content": _system()},
+        {"role": "system", "content": prompts.system("vision")},
         {"role": "user", "content": [
-            {"type": "text", "text": f"{local_context(paper, page)}\n\n---\n使用者框選了第 {page + 1} 頁的這個區域。"
-                                     f"{_history_block(history)}\n\n{q}"},
+            {"type": "text", "text": f"{_fence(paper, local_context(paper, page))}\n\n使用者框選了第 {page + 1} 頁的這個區域。"
+                                     f"{_history_block(history)}\n\n{ask}"},
             {"type": "image_url", "image_url": {"url": image_data_url}},
         ]},
     ]
 
 
-# ---------------- 聊天：段落累積式 RAG（docs/chat-rag.md）----------------
-FULL = "@full"            # messages.ctx 的標記：這題附的是整篇論文（不存全文，組訊息時再展開）
-FULL_AFTER_TURNS = 8      # 同一段對話問到第幾題就改送全文：之後每題只付快取讀取價，比繼續檢索划算
-FULL_SENT_RATIO = 0.5     # 累積送出的段落超過全文一半，也改送全文
-
-
-def _chat_rules() -> str:
-    return _system() + (
-        "\n回答中引用論文內容時，在句尾標出頁碼，格式固定為 [p.頁碼]，例如 [p.3]。"
-        "\n每個問題前面附的是從論文找出的相關段落（或整篇論文），先前附過的段落仍然有效。"
-        "附的內容裡找不到答案時，說明「目前提供的段落沒有提到」，不要編造。"
-    )
+# ---------------- 聊天：看問題決定讀哪裡（docs/chat-rag.md、reading.py）----------------
+FULL = reading.WHOLE_MARK
 
 
 def _expand(paper: dict, ctx: str) -> str:
     return "整篇論文：\n\n" + _pages_text(paper, range(paper["meta"]["num_pages"])) if ctx == FULL else ctx
 
 
+def _fence(paper: dict, text: str) -> str:
+    """把論文內容圈起來，模型才分得出哪些是要求、哪些是內文。代碼由伺服器的密鑰算出來：
+    寫論文的人猜不到；同一篇每次一樣，模型服務的快取才用得上。"""
+    tag = "資料-" + hmac.new(crypto.session_secret().encode(), paper["id"].encode(), "sha256").hexdigest()[:8]
+    text = re.sub(r"</?資料-[^<>\n]*>?", "", text)  # 內文裡假的標籤：翻譯時會害模型漏掉前半頁（實測 7/8）
+    return f"<{tag}>\n{text}\n</{tag}>"
+
+
 def _turn(paper: dict, ctx: str, question: str) -> str:
-    return f"{_expand(paper, ctx)}\n\n---\n問題：{question}" if ctx else question
+    if not ctx:
+        return question
+    text, hint, rest = _expand(paper, ctx).partition("（依前面的對話，這題問的是：")
+    return f"{_fence(paper, text.strip())}\n\n{hint}{rest}\n\n問題：{question}"
 
 
-async def plan_question(history: list[dict], question: str) -> dict:
+async def plan_question(history: list[dict], question: str, zh: bool = False) -> dict:
     """追問改寫＋分流：{"query": 補完主詞的英文檢索句, "scope": "local" | "global"}。失敗就用原句、當 local。"""
     recent = "\n".join(f"{'使用者' if m['role'] == 'user' else '助理'}：{m['content'][:400]}" for m in history[-4:])
     try:
-        out = await llm.complete_json([{"role": "user", "content":
-            f"最近的對話：\n{recent or '（無）'}\n\n新問題：{question}\n\n"
-            "1. query：把新問題改寫成一句可獨立檢索論文的英文（代名詞、「它」「那個方法」要換成對話裡指的東西；"
-            "保留專有名詞；不要加 paper、authors 這類泛詞）。\n"
-            "2. scope：問的是整篇（主要貢獻、總結、整體方法流程、優缺點總評）填 global；問特定細節、數字、段落、圖表填 local。\n"
-            '只輸出 JSON：{"query": "...", "scope": "local"}'}], task="query", max_tokens=300)
+        out = await llm.complete_json([
+            {"role": "system", "content": prompts.system("plan", qlang="中文（用論文的字體）" if zh else "英文")},
+            {"role": "user", "content": f"最近的對話：\n{recent or '（無）'}\n\n新問題：{question}"}], task="query", max_tokens=300)
     except Exception as e:
         logging.getLogger("lantern.chat").warning("plan failed: %s: %s", type(e).__name__, e)
         out = None
@@ -251,63 +216,207 @@ async def plan_question(history: list[dict], question: str) -> dict:
     return {"query": out["query"], "scope": "global" if out.get("scope") == "global" else "local"}
 
 
+KEEP = 2  # 最近幾題附的原文留在對話裡；更早的只留問答，內容才不會越積越多
+
+
 async def new_context(paper: dict, history: list[dict], question: str, page: int | None,
                       strategy: str | None = None) -> str:
-    """這一題要附上的內容（存進 messages.ctx）。之前附過的不重送，對話前綴就不會變，提示詞快取接得上。"""
-    prior = [m.get("ctx") or "" for m in history if m["role"] == "user"]
-    if FULL in prior:
-        return ""  # 整篇已經在前面了
-    fits = full_text_fits(paper)
-    if (strategy or config.CHAT_CONTEXT) == "full" and fits:
+    """這一題要附上的內容（存進 messages.ctx）。問整篇就讀整篇（太長就讀逐章重點），問細節就讀相關的完整小節。"""
+    sent = "\n".join((m.get("ctx") or "") for m in [m for m in history if m["role"] == "user"][-KEEP:])
+    if FULL in sent:
+        return ""  # 整篇還在前面
+    if (strategy or config.CHAT_CONTEXT) == "full" and full_text_fits(paper):
         return FULL
-    sent = "\n".join(prior)
-    paper_tokens = sum(_est_tokens(t) for t in paper["meta"]["pages"])
-    if fits and (len(prior) + 1 >= FULL_AFTER_TURNS or _est_tokens(sent) > FULL_SENT_RATIO * paper_tokens):
+    budget = min(reading.BUDGET, _room() // 2)
+    if sum(reading.tokens(t) for t in paper["meta"]["pages"]) <= budget:
         return FULL
-    plan = await plan_question(history, question)
+    plan = await plan_question(history, question, zh=reading.is_zh(paper))
+    parts = []
     if plan["scope"] == "global":
-        summary = db.cache_get(paper["id"], "summary")
-        if summary and "【論文整理】" not in sent:
-            return "【論文整理】\n" + summary
-        if not summary and fits:
-            return FULL  # 沒有整理可用：整篇性的問題只看幾段答不好
-    hits = await retrieval.search(paper["id"], plan["query"], k=8)
-    parts = [f"[p.{h['page'] + 1}] {h['text']}" for h in hits if h["text"] not in sent]
-    if page is not None and f"=== 第 {page + 1} 頁 ===" not in sent:  # 使用者正在看的那頁也附上
-        parts.append("使用者目前所在頁面：\n" + _pages_text(paper, range(page, page + 1)))
-    return "相關段落：\n" + "\n\n".join(parts) if parts else ""
+        if _whole_ok(paper):
+            return FULL
+        digest = await _digest(paper)
+        if digest not in sent:
+            parts.append("從頭到尾各部分的重點：\n" + digest)
+    found = await reading.look(paper, plan["query"], sent, budget)
+    if found:
+        parts.append("相關小節：\n" + reading.render(found))
+    here = _pages_text(paper, range(page, page + 1)) if page is not None else ""
+    if here and here not in sent:  # 使用者正在看的那頁也附上
+        parts.append("使用者目前所在頁面：\n" + here)
+    if history and plan["query"] != question:  # 「它的準確度如何」：把判斷出來的「它」也告訴作答的模型，不然常猜錯
+        parts.append(f"（依前面的對話，這題問的是：{plan['query']}）")
+    return "\n\n".join(parts)
+
+
+LOOKS = 2  # 附的小節不夠時，最多再找幾次
+# 「@」剛好是最後一個字時，還不知道是不是指令。模型偶爾漏寫「找」：一行開頭的「@ 幾個字」也算，但 BibTeX 和程式碼（@article{、@dataclass）不算
+_MORE = re.compile(r"@(?:\Z|找\s*[:：]?\s*([^\n]*))|(?<=\n)@(?![\w.]*[{(\n])([^\n]+)")
+_NO_MORE = "\n（已經找過了，沒有更多相關小節。用現有內容回答；真的沒有，就說讀過的小節沒有提到。這次不要再寫 @找。）"
+_GO_ON = "（系統已經補上相關小節。接著寫還沒答完的部分，不要重複已經寫過的。）"
+_STOP = re.compile(r"[。！？\n]|(?<!\d)[.!?]\s")  # 「4. 」是編號，不是句尾
+_ABSENT = re.compile(r"(?:[沒没]有?|未)(?:有|能|曾|明確|明确|直接|具體|具体|進一步|进一步|特別|特别)*"
+                     r"(?:提到|提及|說明|说明|交代|給出|给出|寫到|写到|寫明|写明|記載|记载|報告|报告)"
+                     r"|\bnot (?:mention|report|specif|stat)", re.I)
+
+
+def _gate(text: str, done: bool) -> tuple[str, str, str]:
+    """還沒再找過時，一句一句放行。回傳（可以顯示的, 句子還沒完先留著的, 說「沒提到」的那句）。"""
+    at = 0
+    for end in [*(m.end() for m in _STOP.finditer(text)), *([len(text)] if done else [])]:
+        if _ABSENT.search(text, at, end):
+            return text[:at], "", text[at:end]
+        at = end
+    return text[:at], text[at:], ""
+
+
+async def _missing(paper: dict, question: str, absent: str) -> str:
+    """說沒提到的是什麼：只拿缺的那部分去找。整題一起找，會一直找到已經讀過的地方。"""
+    lang = "中文（用論文的字體）" if reading.is_zh(paper) else "英文"
+    try:
+        return await llm.complete([
+            {"role": "system", "content": prompts.system("keywords", qlang=lang)},
+            {"role": "user", "content": f"問題：{question}\n\n回答裡說沒提到的那句：「{absent.strip()}」"}],
+            task="query", max_tokens=60, temperature=0.0) or question
+    except Exception as e:
+        logging.getLogger("lantern.chat").warning("missing failed: %s: %s", type(e).__name__, e)
+        return question
+
+
+async def _then_end(stream: AsyncIterator[str]) -> AsyncIterator[str]:
+    """串流結束時多給一個空字串，最後半句才有機會檢查。"""
+    async with aclosing(stream):
+        async for piece in stream:
+            if piece:
+                yield piece
+    yield ""
+
+
+async def chat_stream(paper: dict, history: list[dict], question: str, page: int | None,
+                      save=lambda ctx: None) -> AsyncIterator[str]:
+    """回答一題。模型說附的內容不夠時，照它說的再找，最多 LOOKS 次；save(ctx) 記下這題實際附了什麼。
+    還沒再找過就說「沒提到」的，那句先不給看，找過一次再答。"""
+    msgs, ctx = await chat_messages(paper, history, question, page)
+    save(ctx)
+    base = msgs[:-1]
+    whole = ctx == FULL or any((m.get("ctx") or "") == FULL for m in [m for m in history if m["role"] == "user"][-KEEP:])
+    left = 0 if whole else LOOKS
+    if left:
+        base[0] = {**base[0], "content": prompts.system("chat", more=True)}
+    msgs = [*base, msgs[-1]]
+    said, blank = "", False  # said：使用者已經看到的部分
+    while True:
+        held, before, absent = "", said, ""
+        async with aclosing(_then_end(llm.stream_chat(msgs, task="chat", quick=True))) as stream:
+            async for piece in stream:
+                held += piece
+                m = _MORE.search((said[-1:] or "\n") + held, 1)  # 要求再找的那一行不管寫在哪裡，都不給使用者看到
+                show, held = (held[:m.start() - 1], held[m.start() - 1:]) if m else (held, "")
+                if left == LOOKS:
+                    show, wait, absent = _gate(show, done=bool(m) or not piece)
+                    held = wait + held
+                show = show if said else show.lstrip()
+                if show:
+                    said += show
+                    yield show
+                if absent:
+                    break
+        ask = m and (m.group(1) if m.group(1) is not None else m.group(2))
+        if absent:
+            query = await _missing(paper, question, absent)
+        elif ask is not None:
+            query = ask
+        else:
+            if held:  # 句尾剛好是一般的「@」
+                yield held
+            if held or said != before:
+                return
+            if blank:
+                raise RuntimeError("模型沒有給出回答，請再問一次")
+            blank = True  # 評測時一百題有一題是空白：再問一次，還是空白就說清楚
+            continue
+        if said and not said.endswith("\n"):
+            said += "\n\n"
+            yield "\n\n"
+        if not left:  # 說了不能再找還是要找
+            yield "讀過的小節沒有提到這部分。"
+            return
+        left -= 1
+        more = await reading.look(paper, query, "\n".join([ctx, *(m["content"] for m in base[1:])]),
+                                  min(reading.BUDGET, _room() // 2))
+        if more:
+            ctx = "\n\n".join(x for x in (ctx, "再找到的小節：\n" + reading.render(more)) if x)
+            save(ctx)
+        else:
+            left = 0
+        msgs = [*base, {"role": "user", "content": _turn(paper, ctx, question)}]
+        if said:
+            msgs += [{"role": "assistant", "content": said}, {"role": "user", "content": _GO_ON}]
+        if not left:
+            msgs[-1]["content"] += _NO_MORE
 
 
 async def chat_messages(paper: dict, history: list[dict], question: str, page: int | None,
                         strategy: str | None = None) -> tuple[list, str]:
     """history 每則 user 訊息帶著當時附的 ctx；回傳 (要送的訊息, 這題的 ctx)。
-    shortcut: 對話全部保留（滑動視窗會讓快取每題失效）；第 8 題起改送全文，1M context 夠用；論文太長時會一直累積"""
+    只有最近 KEEP 題附的原文留著，更早的只留問答：內容越多，模型越容易漏看。"""
     ctx = await new_context(paper, history, question, page, strategy)
-    msgs = [{"role": "system", "content": _chat_rules()},
-            {"role": "user", "content": _header(paper) + "\n\n（接下來每個問題會附上相關內容）"},
+    asked = [i for i, m in enumerate(history) if m["role"] == "user"]
+    keep = set(asked[-KEEP:])
+    msgs = [{"role": "system", "content": prompts.system("chat")},
+            {"role": "user", "content": _fence(paper, _header(paper)) + "\n\n（接下來每個問題會附上相關內容）"},
             {"role": "assistant", "content": "好的，請問。"}]
-    msgs += [{"role": "user", "content": _turn(paper, m.get("ctx") or "", m["content"])} if m["role"] == "user"
-             else {"role": "assistant", "content": m["content"]} for m in history]
+    msgs += [{"role": m["role"], "content": _turn(paper, m.get("ctx") or "", m["content"]) if i in keep else m["content"]}
+             for i, m in enumerate(history)]
     msgs.append({"role": "user", "content": _turn(paper, ctx, question)})
     return msgs, ctx
 
 
 # ---------------- 摘要 ----------------
-def _paper_body(paper: dict) -> str:
-    if full_text_fits(paper):
+PART = 12_000  # 逐章摘要時，一份大約這麼多 token
+
+
+async def _digest(paper: dict) -> str:
+    """太長、一次讀不好的論文：從頭到尾分份摘要，每個重點帶頁碼。做一次就存起來，摘要、Wiki、問整篇的問題共用。
+    shortcut: 重點全部接在一起；上下文只有 8k 的模型讀上百頁的論文可能還是放不下，遇到時再多摘要一層"""
+    cached = db.cache_get(paper["id"], "digest")
+    if cached:
+        return cached
+    limit, groups, size = min(PART, _room() // 2), [[]], 0
+    for s in reading.sections(paper, db.load_chunks(paper["id"])):
+        n = reading.tokens(reading.text_of(s))
+        if groups[-1] and size + n > limit:
+            groups.append([])
+            size = 0
+        groups[-1].append(s)
+        size += n
+    gate = asyncio.Semaphore(4)
+
+    async def one(group: list[dict]) -> str:
+        async with gate:
+            text = await llm.complete([{"role": "system", "content": prompts.system("digest")},
+                                       {"role": "user", "content": _fence(paper, f"{_header(paper)}\n\n{reading.render(group)}")}],
+                                      task="summary", max_tokens=1500, quick=True)
+        if not text.strip():
+            raise RuntimeError("模型沒有給出回答，請再試一次")  # 不能把缺一塊的重點存起來
+        return f"【{reading.label(group[0])} 起】\n{text.strip()}"
+    out = "\n\n".join(await asyncio.gather(*(one(g) for g in groups if g)))
+    db.cache_set(paper["id"], "digest", out)
+    return out
+
+
+async def _paper_body(paper: dict) -> str:
+    """要通讀整篇的工作（摘要、Wiki）用的內容：放得下就全文，太長就用逐章重點，不會漏掉中間。"""
+    if _whole_ok(paper):
         return _pages_text(paper, range(paper["meta"]["num_pages"]))
-    n = paper["meta"]["num_pages"]  # 太長就取前段 + 結論附近
-    return _pages_text(paper, range(0, 3)) + "\n\n...\n\n" + _pages_text(paper, range(max(3, n - 3), n))
+    return "（論文較長，以下是從頭到尾各部分的重點）\n\n" + await _digest(paper)
 
 
-def summary_messages(paper: dict) -> list:
-    body = _paper_body(paper)
+async def summary_messages(paper: dict) -> list:
+    body = await _paper_body(paper)
     return [
-        {"role": "system", "content": _system()},
-        {"role": "user", "content":
-            f"{_header(paper)}\n\n{body}\n\n---\n請用 Markdown 整理這篇論文，段落如下：\n"
-            "## 一句話總結\n## 研究問題與動機\n## 方法（關鍵步驟條列）\n"
-            "## 主要結果（盡量附數字與頁碼 [p.X]）\n## 貢獻與新穎之處\n## 限制與可延伸方向"},
+        {"role": "system", "content": prompts.system("summary")},
+        {"role": "user", "content": _fence(paper, f"{_header(paper)}\n\n{body}")},
     ]
 
 
@@ -335,39 +444,25 @@ def note_draft_messages(paper: dict, annots: list[dict], summary: str | None) ->
     material = "\n".join(lines) + ("\n（素材太多，後面幾頁的已省略）" if cut else "")
     if summary:
         material += f"\n\n論文摘要（參考用）：\n{summary[:3000]}"
-    lg = _lang()
     return [
-        {"role": "system", "content": _system()},
-        {"role": "user", "content":
-            f"{_header(paper)}\n\n以下是我讀這篇時留下的標註與備註：\n{material}\n\n---\n"
-            f"請用{lg}、Markdown 幫我擬一份讀書筆記初稿：以**我標的重點與我的備註**為主軸組織（不是重寫論文摘要），"
-            "用 ## 小標分段。每個論點後面附上素材裡對應的引用標記（原樣照抄 [[paper:…#p…@…]]）。"
-            "只能用上面的素材，不要捏造。標註少於 3 則時，只寫一小段說明素材不夠、建議再多標幾處。"
-            + ("\n最後一行註明：素材太多，後面幾頁的標註沒有納入。" if cut else "")},
+        {"role": "system", "content": prompts.system("note")},
+        {"role": "user", "content": f"{_fence(paper, _header(paper))}\n\n使用者讀這篇時留下的標註與備註：\n{_fence(paper, material)}"
+            + ("\n\n最後一行註明：素材太多，後面幾頁的標註沒有納入。" if cut else "")},
     ]
 
 
 # ---------------- Workspace wiki（規格見 docs/wiki.md）----------------
-def _wiki_rules() -> str:
-    lg = _lang()
-    return (
-        f"你在維護一個研究主題的 wiki，用{lg}寫 Markdown，專有名詞保留英文原文。"
-        "每個說法都要附原文引用，格式固定為 [[paper:<論文id>#p<頁碼>]]（頁碼從 1 起），例如 [[paper:abc123#p3]]。"
-        "連到其他 wiki 頁用 [[slug]] 或 [[slug|顯示文字]]。只根據提供的內容寫，不要編造。"
-        "論文 id 只能出現在引用標記裡；正文或標題提到論文時寫論文標題（太長可縮寫），不要寫出 id。"
-        + _zh_rule(lg)
-    )
+_WIKI = {"id": "wiki"}  # wiki 頁的內容也來自論文，一樣要圈起來
 
 
 def _wiki_slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60]
 
 
-def _wiki_source(paper: dict) -> str:
-    """論文取材：有快取的摘要就用（短又精），沒有就取全文或前後幾頁。"""
+async def _wiki_source(paper: dict) -> str:
+    """論文取材：有快取的摘要就用（短又精），沒有就取全文或逐章重點。"""
     summary = db.cache_get(paper["id"], "summary")
-    return (f"論文 id：{paper['id']}\n{_header(paper)}\n\n"
-            + (f"摘要筆記：\n{summary}" if summary else _paper_body(paper)))
+    return f"論文 id：{paper['id']}\n" + _fence(paper, _header(paper) + "\n\n" + (f"摘要筆記：\n{summary}" if summary else await _paper_body(paper)))
 
 
 def _strip_fence(text: str) -> str:
@@ -377,35 +472,23 @@ def _strip_fence(text: str) -> str:
 
 async def _wiki_plan(source: str, pages: list[dict]) -> dict:
     existing = "\n".join(f"- {p['slug']}：{p['title']}" for p in pages) or "（還沒有）"
-    prompt = (f"{source}\n\n---\n現有 wiki 頁面：\n{existing}\n\n"
-              "請為這篇論文規劃 wiki 更新：\n"
-              "1. paper_page：這篇的論文頁，段落為問題、方法、結果、限制，並用 [[slug]] 連到相關概念頁。\n"
-              "2. concepts：這篇涉及的 2–5 個關鍵概念 / 方法 / 資料集。現有頁面裡有相同或同義概念的，"
-              "一定沿用它的 slug；新的 slug 用小寫英文 kebab-case（例：attention-mechanism）。"
-              "note 寫這篇對該概念的重點（含引用）。\n"
-              '只輸出 JSON：{"paper_page":{"title":"...","markdown":"..."},'
-              '"concepts":[{"slug":"...","title":"...","note":"..."}]}')
-    data = await llm.complete_json([{"role": "system", "content": _wiki_rules()},
-                                    {"role": "user", "content": prompt}], task="wiki", max_tokens=4000)
+    data = await llm.complete_json([{"role": "system", "content": prompts.system("wiki_plan")},
+                                    {"role": "user", "content": f"{source}\n\n現有 wiki 頁面：\n{_fence(_WIKI, existing)}"}], task="wiki", max_tokens=4000)
     return data if isinstance(data, dict) else {}
 
 
 async def _wiki_concept(old: dict | None, slug: str, title: str, note: str, source: str) -> str:
-    prompt = (f"概念頁 [[{slug}]]（{title}）目前內容：\n{old['markdown'] if old else '（新頁面，還沒有內容）'}\n\n"
-              f"---\n新論文：\n{source}\n\n這篇對此概念的重點：{note}\n\n---\n"
-              "請輸出這個概念頁合併後的完整新版 Markdown（不是附加在後面）：定義、各論文怎麼用、比較、爭議。"
-              "舊內容的資訊與引用都要保留。第一行用「# 」寫頁名。只輸出 Markdown。")
-    return _strip_fence(await llm.complete([{"role": "system", "content": _wiki_rules()},
+    now = _fence(_WIKI, old["markdown"]) if old else "（新頁面，還沒有內容）"
+    prompt = f"概念頁 [[{slug}]]（{title}）目前內容：\n{now}\n\n新論文：\n{source}\n\n這篇對此概念的重點：\n{_fence(_WIKI, note)}"
+    return _strip_fence(await llm.complete([{"role": "system", "content": prompts.system("wiki_page")},
                                             {"role": "user", "content": prompt}], task="wiki", max_tokens=4000))
 
 
 async def _wiki_index(pages: list[dict]) -> str:
     listing = "\n".join(f"- [[{p['slug']}]]：{p['title']}\n  {p['markdown'][:300]}" for p in pages)
-    prompt = (f"wiki 現有頁面（含開頭內容）：\n{listing}\n\n---\n"
-              "請寫 wiki 首頁 Markdown：先一段這個 workspace 的主題概述，再把所有頁面分類列成目錄"
-              "（論文、概念、方法、資料集…），每項用 [[slug|標題]] 並附一句說明。第一行用「# 」寫標題。只輸出 Markdown。")
-    return _strip_fence(await llm.complete([{"role": "system", "content": _wiki_rules()},
-                                            {"role": "user", "content": prompt}], task="wiki", max_tokens=3000))
+    return _strip_fence(await llm.complete([{"role": "system", "content": prompts.system("wiki_index")},
+                                            {"role": "user", "content": f"wiki 現有頁面（含開頭內容）：\n{_fence(_WIKI, listing)}"}],
+                                           task="wiki", max_tokens=3000))
 
 
 async def update_wiki(wid: str) -> AsyncIterator[dict]:
@@ -420,7 +503,7 @@ async def update_wiki(wid: str) -> AsyncIterator[dict]:
         paper = db.get_paper(pid)
         name = paper["meta"]["title"] or paper["filename"]
         yield {"msg": f"規劃：{name}", "done": i, "total": total}
-        source = _wiki_source(paper)
+        source = await _wiki_source(paper)
         plan = await _wiki_plan(source, db.wiki_pages(wid))
         pp = plan.get("paper_page") if isinstance(plan.get("paper_page"), dict) else {}
         db.wiki_save(wid, f"paper-{pid}", str(pp.get("title") or name), str(pp.get("markdown") or ""), [pid])
@@ -445,39 +528,35 @@ async def update_wiki(wid: str) -> AsyncIterator[dict]:
 
 
 async def wiki_ask_messages(wid: str, history: list[dict], question: str) -> list:
-    """Wiki 問答：先查 wiki（放得下全帶，放不下請 LLM 挑 ≤6 頁），再從挑中頁面的來源論文補原文段落。"""
+    """Wiki 問答：先查 wiki（不多就全帶，多就請 LLM 挑 ≤6 頁），再從挑中頁面的來源論文讀相關小節。"""
     pages = [db.wiki_page(wid, p["slug"]) for p in db.wiki_pages(wid)]
-    if sum(_est_tokens(p["markdown"]) for p in pages) >= _ctx_tokens() * 0.6:
+    if sum(_est_tokens(p["markdown"]) for p in pages) >= min(reading.WHOLE, _room()) // 2:
         listing = "\n".join(f"- {p['slug']}：{p['title']}\n  {p['markdown'][:300]}" for p in pages)
-        data = await llm.complete_json([{"role": "user", "content":
-            f"wiki 頁面：\n{listing}\n\n---\n問題：{question}\n\n"
-            '挑出回答這個問題最需要的頁面（最多 6 頁），只輸出 JSON：{"slugs":["..."]}'}],
-            task="wiki", max_tokens=400)
+        data = await llm.complete_json([{"role": "system", "content": prompts.system("wiki_pick")},
+                                        {"role": "user", "content": f"wiki 頁面：\n{_fence(_WIKI, listing)}\n\n問題：{question}"}],
+                                       task="wiki", max_tokens=400)
         want = data.get("slugs") if isinstance(data, dict) else None
         picked = [p for p in pages if p["slug"] in (want or [])][:6]
         pages = picked or pages[:6]  # 模型沒挑出能用的就退回前幾頁（index 排第一）
-    # shortcut: 來源論文多時段落總量可能超過 context；之後可依分數截斷
+    # 首頁的來源是全部論文，不算；被越多挑中的頁面引用，越可能是這題要讀的
+    votes = Counter(s for p in pages if p["slug"] != "index" for s in p["sources"])
+    top = [x for pid, _ in votes.most_common(5) if (x := db.get_paper(pid))]
+    share = min(reading.WHOLE, _room()) // 2 // max(1, len(top))
     excerpts = []
-    for pid in sorted({s for p in pages for s in p["sources"]}):
-        for h in await retrieval.search(pid, question, k=4):
-            excerpts.append(f"[[paper:{pid}#p{h['page'] + 1}]] {h['text']}")
+    for x, found in zip(top, await asyncio.gather(*(reading.look(x, question, budget=share) for x in top))):
+        excerpts += [f"[[paper:{x['id']}#p{c['page'] + 1}]] {c['text']}" for s in found for c in s["chunks"]]
     wiki = "\n\n".join(f"=== [[{p['slug']}]] {p['title']} ===\n{p['markdown']}" for p in pages)
     context = f"Wiki 頁面：\n\n{wiki}\n\n原文段落（引用時照前面的標記寫）：\n\n" + ("\n\n".join(excerpts) or "（無）")
-    sys = _wiki_rules() + ("\n現在要根據 wiki 回答使用者的問題：以 wiki 內容為主、原文段落補細節，"
-                           "說法附 [[paper:<論文id>#p<頁碼>]] 引用，可用 [[slug]] 指向相關 wiki 頁。"
-                           "wiki 和段落都沒寫到的要明說「wiki 中沒有提到」。")
-    msgs = [{"role": "system", "content": sys},
-            {"role": "user", "content": f"以下是 wiki 內容，之後的問題都以此為準：\n\n{context}"},
+    msgs = [{"role": "system", "content": prompts.system("wiki_ask")},
+            {"role": "user", "content": f"以下是 wiki 內容，之後的問題都以此為準：\n\n{_fence(_WIKI, context)}"},
             {"role": "assistant", "content": "好的，我已讀完，請問。"}]
     return msgs + history[-10:] + [{"role": "user", "content": question}]
 
 
 async def wiki_qa_page(question: str, answer: str) -> dict:
     """把一則問答整理成 wiki 頁：回 {title, markdown}。"""
-    data = await llm.complete_json([{"role": "system", "content": _wiki_rules()}, {"role": "user", "content":
-        f"問題：{question}\n\n回答：\n{answer}\n\n---\n請把這則問答整理成一頁 wiki（qa_page）："
-        "保留所有 [[paper:...]] 引用與 [[slug]] 連結，第一行用「# 」寫頁名。"
-        '只輸出 JSON：{"title":"短標題","markdown":"..."}'}], task="wiki", max_tokens=4000)
+    data = await llm.complete_json([{"role": "system", "content": prompts.system("wiki_save")},
+                                    {"role": "user", "content": f"問題：{question}\n\n回答：\n{_fence(_WIKI, answer)}"}], task="wiki", max_tokens=4000)
     data = data if isinstance(data, dict) else {}
     return {"title": str(data.get("title") or question[:40]),
             "markdown": _strip_fence(str(data.get("markdown") or answer))}
@@ -496,18 +575,9 @@ async def auto_highlight(paper: dict, pdf_path: str) -> list[dict]:
 
     async def one(win: range):
         text = _pages_text(paper, win)
-        prompt = (
-            "以下是論文的部分頁面。請挑出最關鍵的句子，分成三類：\n"
-            "- novelty：作者宣稱的新貢獻、和前人不同之處\n"
-            "- method：方法的核心步驟或設計\n"
-            "- result：具體的實驗結果或結論（最好含數字）\n"
-            "每類最多 2 句，沒有就給空陣列。句子必須「逐字」從原文複製（英文原文，不要翻譯、不要改寫），"
-            "並附上它所在的頁碼。只輸出 JSON，格式：\n"
-            '{"novelty":[{"page":1,"text":"..."}],"method":[...],"result":[...]}\n\n'
-            f"{text}"
-        )
         try:
-            data = await llm.complete_json([{"role": "user", "content": prompt}], task="highlight", max_tokens=1200)
+            data = await llm.complete_json([{"role": "system", "content": prompts.system("highlight")},
+                                            {"role": "user", "content": _fence(paper, text)}], task="highlight", max_tokens=1200)
         except Exception:
             return []
         out = []
@@ -546,12 +616,12 @@ def _reference_start_page(paper: dict) -> int:
 
 # ---------------- 沒有目錄時，請 AI 產生大綱 ----------------
 async def ai_outline(paper: dict) -> list[dict]:
-    heads = []
+    heads = []  # 標題都是自成一行的短句：整頁都看得到，又不必送全文。前 600 字只涵蓋頁首，模型會自己編章節名
     for p, txt in enumerate(paper["meta"]["pages"]):
-        heads.append(f"=== 第 {p + 1} 頁（前 600 字）===\n{txt[:600]}")
-    prompt = ("根據以下各頁開頭，列出這篇論文的章節大綱。只輸出 JSON："
-              '{"outline":[{"level":1,"title":"1 Introduction","page":1}]}\n\n' + "\n\n".join(heads))
-    data = await llm.complete_json([{"role": "user", "content": prompt}], task="outline")
+        short = [t for line in txt.splitlines() if len(t := line.strip()) <= 100 and len(re.findall(r"[^\W\d_]", t)) >= 2]
+        heads.append(f"=== 第 {p + 1} 頁 ===\n" + "\n".join(short[:60]))
+    data = await llm.complete_json([{"role": "system", "content": prompts.system("outline")},
+                                    {"role": "user", "content": _fence(paper, "\n\n".join(heads))}], task="outline")
     items = data.get("outline", []) if isinstance(data, dict) else []
     return [{"level": int(i.get("level", 1)), "title": str(i.get("title", "")), "page": int(i.get("page", 1)) - 1}
             for i in items if isinstance(i, dict)]
@@ -613,21 +683,16 @@ def citing_contexts(paper: dict, num: str, ref: str, limit: int = 5) -> list[str
 def cite_reason_messages(paper: dict, num: str, ref: str) -> list:
     ctx = "\n".join(citing_contexts(paper, num, ref)) or "（正文中找不到明確的引用句）"
     return [
-        {"role": "system", "content": _system()},
-        {"role": "user", "content":
-            f"{_header(paper)}\n\n被引用的參考文獻：{ref}\n\n本文引用它的句子：\n{ctx}\n\n"
-            "請用兩小段回答：\n**為何引用**：作者引用它是為了什麼（背景、比較基準、採用的方法、反駁…），附頁碼。\n"
-            "**值得讀嗎**：讀這篇論文時有沒有必要回頭讀它、適合什麼情況讀。各 2–3 句。"},
+        {"role": "system", "content": prompts.system("cite")},
+        {"role": "user", "content": _fence(paper, f"{_header(paper)}\n\n被引用的參考文獻：{ref}\n\n本文引用它的句子：\n{ctx}")},
     ]
 
 
 async def suggested_questions(paper: dict) -> list[str]:
     """聊天視窗一開始的建議問題。失敗就回固定的三題（不快取），不影響聊天本身。"""
-    lg = _lang()
-    prompt = (f"{_header(paper)}\n\n針對這篇論文，列出讀者最可能想問的 3 個問題，每題 25 字內，用{lg}。{_zh_rule(lg)}"
-              '只輸出 JSON：{"questions": ["...", "...", "..."]}')
     try:
-        data = await llm.complete_json([{"role": "user", "content": prompt}], task="suggest", max_tokens=400)
+        data = await llm.complete_json([{"role": "system", "content": prompts.system("suggest")},
+                                        {"role": "user", "content": _fence(paper, _header(paper))}], task="suggest", max_tokens=400)
         qs = [str(q) for q in (data.get("questions") or [])][:3]
         if qs:
             return qs
@@ -751,11 +816,8 @@ async def _bib_s2(title: str) -> dict | None:
 
 async def _bib_llm(paper: dict) -> dict:
     first = (paper["meta"]["pages"] or [""])[0][:4000]
-    prompt = ("以下是一篇論文第一頁的文字。抽出書目資料，只能用文字裡實際出現的內容，不得編造；沒看到的欄位填 null。\n\n"
-              f"{first}\n\n"
-              '只輸出 JSON：{"title": "...", "authors": [{"given": "名", "family": "姓"}], "year": 2020, '
-              '"venue": null, "volume": null, "issue": null, "pages": null, "doi": null, "url": null}')
-    data = await llm.complete_json([{"role": "user", "content": prompt}], task="cite", max_tokens=800)
+    data = await llm.complete_json([{"role": "system", "content": prompts.system("bib")},
+                                    {"role": "user", "content": _fence(paper, first)}], task="cite", max_tokens=800)
     data = data if isinstance(data, dict) else {}
     return _bib(**{k: v for k, v in data.items() if k in BIB_KEYS and k != "arxiv"})
 

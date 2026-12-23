@@ -1,4 +1,4 @@
-"""管理後台（Console）API router：系統模型設定、使用者管理、用量、事件與診斷。"""
+"""管理後台（Console）API router：總覽、問題、用量、模型設定、使用者（docs/admin.md）。"""
 from __future__ import annotations
 
 from typing import Literal
@@ -20,6 +20,7 @@ class SystemConfigIn(BaseModel):
     anthropic_base_url: str | None = None
     model: str | None = None
     fast_model: str | None = None
+    task_models: dict[str, str] | None = None  # 單獨指定某個功能的模型；空字串＝不指定
     vlm_base_url: str | None = None
     vlm_api_key: str | None = None
     vlm_model: str | None = None
@@ -108,6 +109,13 @@ def _config_payload() -> dict:
             "max_tokens": env_eff["max_tokens"],
             "target_lang": env_eff["target_lang"],
         },
+        # 沒填的欄位實際會用什麼：表單直接顯示，不用猜
+        "resolved": {k: eff[k] for k in ("provider", "base_url", "model", "fast_model", "vlm_model", "vlm_base_url", "ocr_enabled",
+                                         "ocr_model", "ocr_base_url", "embed_model", "embed_base_url", "rerank_model", "rerank_base_url",
+                                         "align_embed_url", "align_embed_model", "context_tokens", "max_tokens", "concurrency",
+                                         "reasoning", "target_lang")},
+        "tasks": {t: eff["task_models"].get(t) or eff["model"] for t in config.TEXT_TASKS},
+        "fast_tasks": settings.FAST_TASKS,
         "presets": settings.PROVIDER_PRESETS,
     }
 
@@ -186,9 +194,16 @@ def delete_console_user(target_uid: str, uid: auth.AdminUid):
     return {"ok": True, "deleted_papers": len(pids)}
 
 
+@router.get("/pulse")
+def console_pulse(_: auth.AdminUid, days: int = 1, since: float | None = None):
+    """總覽：每 15 秒重讀一次，只查資料庫、不呼叫模型。"""
+    return db.pulse(max(1, min(days, 90)), since)
+
+
 @router.get("/usage")
-def console_usage(_: auth.AdminUid, days: int = 30):
-    return db.usage_report(max(1, min(days, 365)))
+def console_usage(_: auth.AdminUid, days: int = 30, t: float | None = None, task: str | None = None,
+                  model: str | None = None, user: str | None = None, paper: str | None = None):
+    return db.usage_report(max(1, min(days, 365)), t, task=task, model=model, user=user, paper=paper)
 
 
 @router.get("/usage/export")
@@ -199,6 +214,27 @@ def console_usage_export(_: auth.AdminUid, days: int = 30):
 @router.get("/events")
 def console_events(_: auth.AdminUid, days: int = 7, user: str = "", paper: str = "", level: str = ""):
     return db.list_events(max(1, min(days, 365)), user or None, paper or None, level or None, limit=200)
+
+
+class IssueIn(BaseModel):
+    key: str = Field(min_length=1, max_length=40)
+    until: float | None = None  # 處理到這個時間為止；None＝放回待處理
+
+
+@router.get("/issues")
+def console_issues(_: auth.AdminUid):
+    return db.issues()
+
+
+@router.put("/issues")
+def put_console_issue(body: IssueIn, _: auth.AdminUid):
+    db.set_issue(body.key, body.until)
+    return {"ok": True}
+
+
+@router.get("/find")
+def console_find(_: auth.AdminUid, q: str = ""):
+    return db.console_find(q) if q.strip() else {"users": [], "papers": []}
 
 
 def paper_diagnostics(pid: str) -> dict:

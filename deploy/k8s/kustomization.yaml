@@ -15,9 +15,10 @@ resources:
 configMapGenerator:
   - name: lantern-models
     envs:
-      - models-qwen.env      
+      - models-qwen.env        # 裡面的網址是範例，改成你的；或刪掉內容，啟動後在管理後台設定
       # 或 models-claude.env
+# 目前沒有公開映像：先自己建好、推到你的倉庫，再改這兩行（docs/deploy.md 第 1 步）
 images:
   - name: lantern
-    newName: ghcr.io/frog8174/lantern
-    newTag: "0.4.0"
+    newName: registry.example.com/lantern
+    newTag: "0.5.0"

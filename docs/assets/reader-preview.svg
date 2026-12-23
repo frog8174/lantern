@@ -171,12 +171,11 @@
   <line x1="652" y1="45" x2="652" y2="399" stroke="var(--rule)"/>
   <!-- 分頁列 -->
   <g transform="translate(664, 66)">
-    <text x="0" y="0" class="t-muted" font-size="11.5">讀懂</text>
+    <text x="0" y="0" class="t-muted" font-size="11.5">問答</text>
     <text x="42" y="0" class="t-muted" font-size="11.5">標註</text>
     <text x="84" y="0" class="t-tool" font-size="11.5" font-weight="700">筆記</text>
     <line x1="82" y1="7" x2="109" y2="7" stroke="var(--lamp)" stroke-width="2"/>
-    <text x="126" y="0" class="t-muted" font-size="11.5">文獻</text>
-    <text x="168" y="0" class="t-muted" font-size="11.5">Wiki</text>
+    <text x="126" y="0" class="t-muted" font-size="11.5">延伸</text>
   </g>
   <line x1="652" y1="76" x2="919" y2="76" stroke="var(--rule)"/>
 

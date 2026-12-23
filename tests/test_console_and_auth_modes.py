@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 
 from fastapi.testclient import TestClient
@@ -213,3 +214,96 @@ def test_legacy_thinking_settings_map_to_reasoning():
     state = settings._env_layer()
     settings._apply_layer(state, {"disable_thinking": True, "reasoning": "medium"})
     assert state["reasoning"] == "medium"  # 新欄位優先
+
+
+# ---------- 後台：總覽、問題、用量（docs/admin.md）----------
+def _clean_console(tag_model: str) -> None:
+    with db.conn() as c:
+        c.execute("DELETE FROM llm_usage WHERE model LIKE ?", (tag_model + "%",))
+        c.execute("DELETE FROM events WHERE source='t.console'")
+        c.execute("DELETE FROM issue_state")
+
+
+def test_console_issues_merge_handle_reopen(client, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_USERS", {"alice"})
+    now = time.time()
+
+    def ev(ago, level, msg, uid="bob", detail=None):
+        db.add_event(now - ago, level, "t.console", uid, None, "chat", msg, detail)
+
+    def mine():
+        return {i["message"]: i for i in client.get("/api/console/issues").json() if i["source"] == "t.console"}
+    try:
+        ev(900, "ERROR", "過載 529（request 1001）")
+        ev(600, "ERROR", "過載 529（request 1002）", "alice", "trace new")
+        ev(500, "ERROR", "過載 429（request 1003）")     # 狀態碼不同就是另一件事
+        ev(300, "REPORT", "一直轉圈", detail='{"page": 2}')
+        ev(200, "REPORT", "一直轉圈")                    # 兩個人說一樣的話還是兩件
+        ev(100, "WARNING", "慢")
+        for page in (3, 4):                             # 預翻譯逐頁失敗：論文 id、頁碼不同也是同一件
+            ev(50, "ERROR", f"{uuid.uuid4().hex[:12]} p.{page}: APITimeoutError: Request timed out.")
+        rows = [i for i in client.get("/api/console/issues").json() if i["source"] == "t.console"]
+        assert len(rows) == 6 and sum(i["count"] == 2 for i in rows) == 2
+        e = mine()["過載 529（request 1002）"]
+        assert e["count"] == 2 and e["open"] and e["detail"] == "trace new" and {u["id"] for u in e["users"]} == {"alice", "bob"}
+        assert not mine()["慢"]["open"]
+        assert e["key"] in mine()["一直轉圈"]["related"]  # bob 回報前後遇到的錯誤
+
+        # 處理好 → 收起來；之後又發生 → 自己回來，並說明又發生幾次
+        assert client.put("/api/console/issues", json={"key": e["key"], "until": e["last"]}).status_code == 200
+        assert not mine()["過載 529（request 1002）"]["open"]
+        ev(0, "ERROR", "過載 529（request 1009）")
+        back = mine()["過載 529（request 1009）"]
+        assert back["key"] == e["key"] and back["open"] and (back["count"], back["again"]) == (3, 1)
+        client.put("/api/console/issues", json={"key": e["key"], "until": back["last"]})
+        client.put("/api/console/issues", json={"key": e["key"]})  # 放回待處理
+        assert mine()["過載 529（request 1009）"]["open"]
+    finally:
+        _clean_console("t-")
+
+
+def test_console_usage_filters_and_pulse(client, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_USERS", {"alice"})
+    tag = f"t-{uuid.uuid4().hex[:6]}"
+    day = 86400
+
+    def add(ago, task, model, uid, tokens, cost):
+        with db.conn() as c:
+            c.execute("INSERT INTO llm_usage VALUES (?,?,?,?,?,?,?,?,?,?)", (time.time() - ago, uid, None, task, tag + model, tokens, 0, 0, 0, cost))
+    try:
+        add(1, "chat", "a", "bob", 100, 1.0)
+        add(1, "translate", "b", "bob", 10, .5)
+        add(2 * day, "chat", "b", "alice", 1000, 2.0)
+        add(40 * day, "chat", "a", "bob", 7, 9.0)
+
+        def use(**q):
+            return client.get("/api/console/usage", params={"days": 7, **q}).json()
+        r = use(model=tag + "a")
+        assert (r["total"]["calls"], r["total"]["tokens"], len(r["series"])) == (1, 100, 7)
+        assert sum(s["tokens"] for s in r["series"]) == 100 and r["series"][-1]["tokens"] == 100
+        assert {m["model"] for m in r["by_model"]} >= {tag + "a", tag + "b"}  # 自己那一項不套用，才能換看別的
+        assert [t["task"] for t in r["by_task"]] == ["chat"]
+        r = use(model=tag + "b", user="alice")
+        assert r["total"]["tokens"] == 1000 and r["previous"]["calls"] == 0
+        assert use(model=tag + "b", t=r["series"][-1]["t"])["total"]["tokens"] == 10  # 只看今天
+        assert len(client.get("/api/console/usage", params={"days": 1}).json()["series"]) == 24
+
+        start = client.get("/api/console/pulse", params={"days": 7}).json()
+        flow = {(f["task"], f["model"]): f["calls"] for f in start["flow"]}
+        assert flow[("chat", tag + "b")] == 1 and ("chat", tag + "a") in flow
+        assert sum(f["calls"] for f in start["flow"]) == start["total"]["calls"] == sum(s["calls"] for s in start["series"])
+        time.sleep(.02)
+        add(0, "chat", "a", "bob", 1, 0)
+        later = client.get("/api/console/pulse", params={"days": 7, "since": start["now"]}).json()
+        assert later["recent"] == [{"task": "chat", "model": tag + "a", "calls": 1}]
+        assert client.get("/api/console/find", params={"q": "%"}).json() == {"users": [], "papers": []}  # % 只是字，不是萬用字元
+        assert [u["id"] for u in client.get("/api/console/find", params={"q": "BOB"}).json()["users"]] == ["bob"]
+    finally:
+        _clean_console(tag)
+
+
+def test_console_new_endpoints_admin_only(client, bob, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_USERS", {"alice"})
+    for path in ("pulse", "issues", "usage", "find?q=a"):
+        assert bob.get(f"/api/console/{path}").status_code == 403, path
+    assert bob.put("/api/console/issues", json={"key": "x"}).status_code == 403

@@ -64,4 +64,7 @@ def test_thumb(client, papers, bob):
     pid = papers["numeric"]["id"]
     r = client.get(f"/api/papers/{pid}/thumb.png")
     assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
-    assert bob.get(f"/api/papers/{pid}/thumb.png").status_code == 404
+    big = client.get(f"/api/papers/{pid}/thumb.png?big=1")  # 首頁燈下那張：同一頁、比較大，兩種尺寸各存各的
+    assert int.from_bytes(big.content[16:20], "big") > 2 * int.from_bytes(r.content[16:20], "big")
+    assert client.get(f"/api/papers/{pid}/thumb.png").content == r.content
+    assert bob.get(f"/api/papers/{pid}/thumb.png?big=1").status_code == 404

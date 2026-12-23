@@ -10,8 +10,8 @@
 - 資料：`notes(id, user_id, paper_id, markdown, created, updated)`，唯一索引 `(user_id, paper_id)`；沒有 `title`、`workspace_id`（之後做主題筆記再加）。刪論文連帶刪筆記（`db.delete_paper`）。
 - API：`GET/PUT /api/papers/{pid}/note`、`POST /api/papers/{pid}/note/draft`（SSE）。PUT 帶 `base_updated`，用條件式 UPDATE 比對，不符回 409 + 伺服器那份；markdown 上限 1,000,000 字（422）。
 - 編輯（2026-11 改版）：**CodeMirror 6 即時排版**，寫在一張紙上（`.nbsheet`，同 Wiki 頁／問答回答的紙面 token，深淺主題都是亮紙）。標題放大用標題字體、粗斜體、引用區塊左線、清單符號、程式碼區塊底色；游標不在的那一行藏起 `#` `**` `>` `` ` `` 標記，`$…$`／`$$…$$` 用 KaTeX 排好，`[[paper:<pid>#p<n>(@<aid>)]]` 顯示成跟 Wiki 一樣的晶片（`citeChip()`，短標題＋頁碼），點了 `openAt()` 跳頁閃標註；游標一碰到就露出原文。編輯器沒有焦點時整份都排好。Markdown 原文是唯一的資料，裝飾只是顯示。
-  - 載入：`app.js` 用動態 `import()` 從 esm.sh 拿，版本釘死：`@codemirror/state@6.7.6`、`view@6.43.15`、`language@6.13.1`、`commands@6.11.1`、`autocomplete@6.20.4`、`lang-markdown@6.5.2`、`@lezer/common@1.5.5`、`@lezer/highlight@1.2.5`、`@lezer/markdown@1.8.1`。每個套件只帶「它自己依賴的」`?deps=`，這樣產生的網址和套件之間互相 import 的網址完全相同，全頁只有一份 `@codemirror/state`（`CM_URLS`）。傳遞依賴裡的 `lang-html`、`style-mod`、`crelt` 等由 esm.sh 依版本範圍解析，沒有釘死。
-  - 備援：CDN 載不到就留在原生 textarea（工具列、快捷鍵、引用、自動儲存都照常），上方一行淡字說明。兩種編輯器都經過 `nbGet`／`nbSet`／`nbSel`／`nbReplace`／`nbLock`。
+  - 載入：打開筆記時才 `import("./vendor/codemirror.js")`。它是用 `scripts/vendor_frontend.py` 打包好的一個檔，版本釘在那支腳本裡；`nbMountCM()` 要用新的名字時，先加進腳本的 `ENTRY` 再重跑。
+  - 備援：載入失敗就留在原生 textarea（工具列、快捷鍵、引用、自動儲存都照常），上方一行淡字說明。兩種編輯器都經過 `nbGet`／`nbSet`／`nbSel`／`nbReplace`／`nbLock`。
   - 組字：CodeMirror 自己處理 IME；自動儲存一樣在 `compositionstart`～`compositionend` 之間不計時不存（`EditorView.domEventHandlers`）。程式換整份內容（載入、改用另一份）不備份、不進復原紀錄。
 - 工具列：H1／H2／H3、粗體、斜體、程式碼、連結、項目清單、編號清單、引用區塊、行內公式、公式區塊、插入標註引用（從這篇的標註挑一則，同「引用」）。快捷鍵 Ctrl/⌘+B、I、K；行首打 `/` 跳出同一組動作的選單（CodeMirror autocomplete）。都定義在 `NB_CMDS`。
 - 展開書寫（工具列右側按鈕，Esc 收回）：`main.nbwide`，筆記佔 64vw（最多 1120px），PDF 留在左邊、左欄大綱收起；標頭顯示論文標題、作者（前三位）與年份（`/cite` 書目，只在展開時拿）、存檔狀態；左側一欄筆記大綱（# 標題，點了捲到那裡）。選擇記在 `lantern.nbWide`，只在「筆記」分頁開著時生效；浮動面板會先停靠。手機寬度不提供。
@@ -41,8 +41,8 @@
 | 現有功能 | 在哪裡 | 內容 | 跟「寫筆記」的關係 |
 |---|---|---|---|
 | 閱讀頁「我的筆記」分頁 | `frontend/app.js` `renderNotes()`、`noteItem()` | 列出 `annotations` 裡 `kind=user`（螢光筆）與 `auto:*`（自動畫重點）；每則一個 `<textarea>` 寫備註，`onchange` 時 `PATCH /api/annotations/{id}` | 是「逐句的旁註」，不是一篇筆記。可當筆記的**素材來源** |
-| 「讀懂」裡的 AI 解釋清單 | `renderExplains()` | `kind=explain`，`comment` 存多輪問答（以 `\n---\n` 分段），用 `renderMD` 顯示 | 素材來源：AI 講解過的段落 |
-| 註解清單 | `renderComments()` | `kind=comment`，使用者對選字寫的註解 | 素材來源 |
+| 「標註」裡的 AI 解釋 | `renderNotes()` | `kind=explain`，`comment` 存多輪問答（以 `\n---\n` 分段），用 `renderMD` 顯示 | 素材來源：AI 講解過的段落 |
+| 「標註」裡的註解 | `renderNotes()` | `kind=comment`，使用者對選字寫的註解 | 素材來源 |
 | 論文卡備註 | `papers.note`（見 `docs/paper-cards.md`） | 純文字短備註，卡片上展開 textarea，顯示前兩行摘錄 | 一句話的「這篇在講什麼／為什麼存它」，跟長筆記定位不同 |
 | 研究主題 Wiki | `wiki_pages`（見 `docs/wiki.md`） | LLM 擁有、使用者唯讀；連結語法 `[[slug]]`、`[[paper:<pid>#p<n>]]` | 筆記可以**連到** Wiki 頁、沿用同一套引用語法 |
 | Markdown 顯示 | `renderMD(el, text)`（app.js 約 L92） | 先把 `$…$`、`$$…$$`、`\(…\)`、`\[…\]` 挖出來保護 → `marked.parse`（cdnjs marked 12.0.2）→ `DOMPurify.sanitize`（3.0.9）→ 放回公式 → `[p.3]` 轉成可跳頁連結 → KaTeX 0.16.9 auto-render | 預覽直接用它，零新依賴 |
@@ -220,7 +220,7 @@ markdown 大小上限 1 MB（信任邊界驗證）。
 
 ### 4.9 AI 擬初稿
 - 新 task 名稱 `note`，加進 `config.TEXT_TASKS`，`.env` 可設 `LLM_MODEL_NOTE`，沒設走 `LLM_MODEL`；`LLM_MOCK` 回固定草稿，測試不打模型。
-- prompt 放 `features.py`：輸入為所選素材（每則帶 `pid`、頁碼、`aid`、原文、使用者備註／AI 解釋），要求：用 `TARGET_LANG`、以**使用者的觀點與備註為主軸**組織（而不是重寫論文摘要）、每個論點附 `[[paper:<pid>#p<n>@<aid>]]`、不得捏造素材外的內容、標註少於 3 則就回一段說明請使用者多標一點。
+- 提示詞在 `prompts.py` 的 `note`，素材由 `features.note_draft_messages()` 準備：輸入為所選素材（每則帶 `pid`、頁碼、`aid`、原文、使用者備註／AI 解釋），要求：用 `TARGET_LANG`、以**使用者的觀點與備註為主軸**組織（而不是重寫論文摘要）、每個論點附 `[[paper:<pid>#p<n>@<aid>]]`、不得捏造素材外的內容、標註少於 3 則就回一段說明請使用者多標一點。
 - 成本：素材通常 2–8k tokens 輸入、1–2k 輸出；以 Haiku 級模型約 US$0.01 以內一次，本機 vLLM 免費。素材超過 `LLM_CONTEXT_TOKENS` 時依頁碼順序截斷並在草稿最後註明。
 - 串流呈現：草稿先串到對話框內的預覽，使用者按「插入」才放進筆記（避免邊串邊改 textarea 打亂游標與組字）。
 

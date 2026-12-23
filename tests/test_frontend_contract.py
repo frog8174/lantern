@@ -17,12 +17,20 @@ def test_frontend_contains_byok_and_console_elements(fake_server):
         r = c.get("/")
         assert r.status_code == 200
         html = r.text
-    for marker in ('id="consoleView"', 'id="btnConsole"', 'id="setPreset"', 'id="setApiKey"', 'id="btnMyUsage"'):
+        console = c.get("/console/")
+        assert console.status_code == 200
+        for f in ("console.js", "console.css"):
+            assert f in console.text and c.get(f"/console/{f}").status_code == 200
+    for marker in ('href="/console/"', 'id="btnConsole"', 'id="setPreset"', 'id="setApiKey"', 'id="btnMyUsage"'):
         assert marker in html
+    ids = re.findall(r'\bid="([^"]+)"', console.text)
+    assert len(ids) == len(set(ids))
+    js = (ROOT / "frontend/console/console.js").read_text(encoding="utf-8")
+    assert not set(re.findall(r'ico\("([a-z]+)"\)', js)) - {i[2:] for i in ids if i.startswith("i-")}
 
 
 def test_frontend_has_no_banned_middot():
-    for rel in ("frontend/index.html", "frontend/app.js", "frontend/style.css"):
+    for rel in ("frontend/index.html", "frontend/app.js", "frontend/style.css", *(f"frontend/console/{f}" for f in ("index.html", "console.js", "console.css"))):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert " · " not in text
 

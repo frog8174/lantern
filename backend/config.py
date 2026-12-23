@@ -42,7 +42,7 @@ def _bool(name: str, default: bool) -> bool:
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai").lower()
 
 # ---- 文字 LLM（解釋、翻譯、聊天、摘要、自動標註）----
-# 沒有內建預設模型：個人版在「管理後台 → 模型與系統」設定；環境變數只給部署預先帶入
+# 沒有內建預設模型：個人版在「管理後台 → 模型」設定；環境變數只給部署預先帶入
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "EMPTY")  # vLLM 預設不檢查 key
 LLM_MODEL = os.environ.get("LLM_MODEL", "")
@@ -82,17 +82,14 @@ OCR_ENABLED = _bool("OCR_ENABLED", True)
 OCR_BASE_URL = os.environ.get("OCR_BASE_URL", "") or VLM_BASE_URL
 OCR_API_KEY = os.environ.get("OCR_API_KEY", "") or VLM_API_KEY
 OCR_MODEL = os.environ.get("OCR_MODEL", "") or VLM_MODEL or LLM_MODEL
-# PaddleOCR-VL 這類專門模型只認固定指令（"OCR:"）；通用視覺模型用預設的中文指令即可
-OCR_PROMPT = os.environ.get("OCR_PROMPT", "") or (
-    "把這張論文頁面的文字完整轉寫出來，依閱讀順序（雙欄先左後右）輸出 Markdown。"
-    "數學式用 LaTeX，表格用 Markdown 表格，圖片只寫 [圖]。只輸出轉寫結果，不要加任何說明。"
-)
+# 留空＝prompts.py 的「ocr」。PaddleOCR-VL 這類專門模型只認固定指令，要設成 OCR:
+OCR_PROMPT = os.environ.get("OCR_PROMPT", "")
 
 # ---- Embedding 模型（向量檢索）。留空就改用 BM25 關鍵字檢索 ----
 EMBED_BASE_URL = os.environ.get("EMBED_BASE_URL", "") or LLM_BASE_URL
 EMBED_API_KEY = os.environ.get("EMBED_API_KEY", "") or LLM_API_KEY
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "")
-# 聊天送什麼：auto＝段落累積式 RAG（docs/chat-rag.md）；full＝第一題就送整篇（舊做法，放得下時）
+# 聊天讀哪裡：auto＝看問題決定（docs/chat-rag.md）；full＝放得下就一律送整篇
 CHAT_CONTEXT = os.environ.get("CHAT_CONTEXT", "auto").lower()
 # ---- Reranker（/v1/rerank，Jina／Cohere 格式）：粗撈的段落重新排序。留空 = 不重排 ----
 RERANK_BASE_URL = os.environ.get("RERANK_BASE_URL", "")
@@ -117,10 +114,10 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").strip().upper()
 EVENTS_KEEP_DAYS = int(os.environ.get("EVENTS_KEEP_DAYS", "30"))
 
 # ---- 登入 ----
+# password：內建帳密（沒設時用這個：忘了設定也不會變成誰都能進）；local：單人自架免登入；oidc：Keycloak / 外部 SSO
 # dev：測試登入（選使用者、免密碼，cookie 未簽章），只能自己開發用
-# local：單人自架免登入；password：內建帳密；oidc：Keycloak / 外部 SSO
-VERSION = os.environ.get("APP_VERSION", "0.4.0")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
-AUTH_MODE = os.environ.get("AUTH_MODE", "dev").lower()
+VERSION = os.environ.get("APP_VERSION", "0.5.0")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
+AUTH_MODE = os.environ.get("AUTH_MODE", "password").lower()
 LOCAL_USER_ID = os.environ.get("LOCAL_USER_ID", "local")
 LOCAL_USER_NAME = os.environ.get("LOCAL_USER_NAME", "Me")
 OIDC_LABEL = os.environ.get("OIDC_LABEL", "以 SSO 登入")
@@ -139,5 +136,10 @@ PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:7800").rst
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 SESSION_MAX_AGE = int(os.environ.get("SESSION_MAX_AGE", 8 * 3600))
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-(DATA_DIR / "pdfs").mkdir(exist_ok=True)
+try:
+    (DATA_DIR / "pdfs").mkdir(parents=True, exist_ok=True)
+    (DATA_DIR / ".write-test").touch()
+    (DATA_DIR / ".write-test").unlink()
+except PermissionError:
+    raise SystemExit(f"寫不進資料夾 {DATA_DIR}。請把它交給執行 Lantern 的使用者，"
+                     "容器版是：sudo chown -R 10001:10001 <掛進來的資料夾>（docs/deploy.md）") from None

@@ -43,3 +43,16 @@ def test_rerank_failure_falls_back(monkeypatch):
 
     monkeypatch.setattr(llm, "rerank", broken)
     assert len(asyncio.run(retrieval.search("rt-paper", "lantern encoder", k=2))) == 2
+
+
+def test_search_survives_embedding_outage(monkeypatch, papers):
+    """語意檢索連不上時要退回關鍵字，不能讓整個聊天失敗。"""
+    import asyncio
+
+    from backend import llm, retrieval
+
+    async def down(texts):
+        raise ConnectionError("embedding service is down")
+    monkeypatch.setattr(llm, "embed", down)
+    hits = asyncio.run(retrieval.search(papers["numeric"]["id"], "lantern encoder"))
+    assert hits and any("lantern" in h["text"].lower() for h in hits)

@@ -10,16 +10,20 @@
 - wiki_pages / wiki_ingested / wiki_messages：workspace 的 LLM wiki 頁面、已整理過的論文、wiki 問答紀錄（規格見 docs/wiki.md）
 - notes       ：使用者自己寫的論文筆記，每人每篇一份（規格見 docs/notes-design.md）
 - events      ：WARNING 以上的日誌（backend/log.py 寫入，見 docs/logging.md）
+- issue_state ：後台標成「處理好了」的問題，until＝處理到哪個時間（docs/admin.md）
 """
 from __future__ import annotations
 
+import hashlib
 import json
-from collections import Counter
 import re
 import sqlite3
 import time
 import uuid
+from bisect import bisect_right
+from collections import Counter
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 
 from . import config
 
@@ -73,6 +77,7 @@ CREATE TABLE IF NOT EXISTS events (
   user_id TEXT, paper_id TEXT, task TEXT, message TEXT, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+CREATE TABLE IF NOT EXISTS issue_state (key TEXT PRIMARY KEY, until REAL);
 CREATE TABLE IF NOT EXISTS app_config (
   key TEXT PRIMARY KEY, value TEXT, updated REAL
 );
@@ -190,41 +195,183 @@ def paper_stats(pid: str) -> dict:
 _TOKENS = "SUM(IFNULL(input,0)+IFNULL(output,0)+IFNULL(cache_write,0)+IFNULL(cache_read,0))"
 _USAGE_SUMS = (f"COUNT(*) calls, {_TOKENS} tokens, SUM(cost) cost, SUM(input) input, "
                "SUM(output) output, SUM(cache_write) cache_write, SUM(cache_read) cache_read")
+_WHO = "COALESCE(NULLIF(u.name,''), NULLIF(u.email,''), l.user_id, '（背景）')"
 
 
-def usage_report(days: int) -> dict:
-    """管理者看的全站用量：最近 days 天，依功能、模型、使用者、論文、日期加總。"""
-    since = time.time() - days * 86400
-    sums = _USAGE_SUMS
+def window(days: int, hours: int = 24) -> list[float]:
+    """後台的期間切段，回傳每段開頭（舊的在前，最後一段還沒過完）。1 天＝最近 24 個整點；更長＝含今天的日曆天，每 hours 小時一段。
+    同一個期間在每一頁都從同一刻起算，總數才會一致。"""
+    now = datetime.now().replace(minute=0, second=0, microsecond=0)
+    if days <= 1:
+        return [(now - timedelta(hours=i)).timestamp() for i in range(23, -1, -1)]
+    first = now.replace(hour=0) - timedelta(days=days - 1)
+    starts = [(first + timedelta(hours=h)).timestamp() for h in range(0, days * 24, hours)]
+    return [t for t in starts if t <= time.time()]
+
+
+def _before(starts: list[float], days: int) -> tuple[float, float]:
+    """前一個期間：一樣長、也只算到同樣的進度（今天才過一半，就不拿來跟完整的一天比）。"""
+    span = days * 86400
+    return starts[0] - span, time.time() - span
+
+
+def _series(starts: list[float], rows, keys: tuple[str, ...]) -> list[dict]:
+    """rows 是每 15 分鐘一列的加總（q＝開頭）；併進各段，沒資料的段補 0。15 分鐘：半小時、45 分的時區也切得準。"""
+    out = [{"t": t, **{k: 0 for k in keys}} for t in starts]
+    for r in rows:
+        slot = out[max(0, bisect_right(starts, r["q"]) - 1)]
+        for k in keys:
+            slot[k] += r[k] or 0
+    return out
+
+
+def usage_report(days: int, t: float | None = None, **pick: str | None) -> dict:
+    """管理者看的全站用量。t＝只看從這一刻開始的那一段；pick＝task / model / user / paper 篩選。
+    每個排行不套用自己那一項的篩選，才能直接換看別的功能或模型。"""
+    starts = window(days)
+    col = {"task": "l.task", "model": "l.model", "user": "l.user_id", "paper": "l.paper_id"}
+    on = {k: v for k, v in pick.items() if v is not None}
+    at = starts.index(t) if t in starts else None
+    lo, hi = (starts[0], 9e12) if at is None else (t, starts[at + 1] if at + 1 < len(starts) else 9e12)
+
+    def where(skip: str = "", span: tuple[float, float] = (lo, hi)) -> tuple[str, list]:
+        use = [k for k in on if k != skip]
+        return (" WHERE l.ts>=? AND l.ts<?" + "".join(f" AND IFNULL({col[k]},'')=?" for k in use), [*span, *(on[k] for k in use)])
+
+    join = " FROM llm_usage l LEFT JOIN users u ON u.id=l.user_id LEFT JOIN papers p ON p.id=l.paper_id"
     with conn() as c:
-        def q(sql):
-            return [dict(r) for r in c.execute(sql, (since,))]
+        def q(head: str, tail: str = "", **kw) -> list[dict]:
+            w, args = where(**kw)
+            return [dict(r) for r in c.execute(f"SELECT {head}{_USAGE_SUMS}{join}{w}{tail}", args)]
+        first = c.execute("SELECT MIN(ts) FROM llm_usage").fetchone()[0]
+        prev = _before(starts, days)
         return {
             "days": days,
-            "total": q(f"SELECT {sums} FROM llm_usage WHERE ts>=?")[0],
-            "by_task": q(f"SELECT task, {sums} FROM llm_usage WHERE ts>=? GROUP BY task ORDER BY tokens DESC"),
-            "by_model": q(f"SELECT model, {sums} FROM llm_usage WHERE ts>=? GROUP BY model ORDER BY tokens DESC"),
-            "by_user": q(f"SELECT COALESCE(NULLIF(u.email,''), u.name, l.user_id, '（背景）') who, {sums} "
-                         "FROM llm_usage l LEFT JOIN users u ON u.id=l.user_id WHERE ts>=? "
-                         "GROUP BY l.user_id ORDER BY tokens DESC"),
-            "top_papers": q(f"SELECT COALESCE(p.title, l.paper_id) title, {sums} FROM llm_usage l "
-                            "LEFT JOIN papers p ON p.id=l.paper_id WHERE ts>=? AND l.paper_id IS NOT NULL "
-                            "GROUP BY l.paper_id ORDER BY tokens DESC LIMIT 10"),
-            "daily": q(f"SELECT date(ts, 'unixepoch', 'localtime') day, {sums} FROM llm_usage "
-                       "WHERE ts>=? GROUP BY day ORDER BY day"),
-            "daily_model": q(f"SELECT date(ts, 'unixepoch', 'localtime') day, model, {_TOKENS} tokens FROM llm_usage "
-                             "WHERE ts>=? GROUP BY day, model ORDER BY day"),
+            "total": q("")[0],
+            # 紀錄不夠長就不比，免得把「還沒開始記」當成「沒人用」
+            "previous": q("", span=prev)[0] if at is None and first and first <= prev[0] else None,
+            "series": _series(starts, q("CAST(l.ts/900 AS INT)*900 q, ", " GROUP BY q", span=(starts[0], 9e12)),
+                              ("calls", "tokens", "cost")),
+            "by_task": q("l.task, ", " GROUP BY l.task ORDER BY tokens DESC", skip="task"),
+            "by_model": q("l.model, ", " GROUP BY l.model ORDER BY tokens DESC", skip="model"),
+            "by_user": q(f"IFNULL(l.user_id,'') id, {_WHO} who, ", " GROUP BY l.user_id ORDER BY tokens DESC", skip="user"),
+            "top_papers": q("l.paper_id id, COALESCE(p.title, '') title, ",
+                            " AND l.paper_id IS NOT NULL GROUP BY l.paper_id ORDER BY tokens DESC LIMIT 12", skip="paper"),
+        }
+
+
+def pulse(days: int, since: float | None = None) -> dict:
+    """後台總覽：流量（功能 → 模型）、失敗、每個功能最後一次成功與失敗。since＝上次讀取的時間，recent 是那之後的新呼叫。"""
+    starts = window(days, 6 if days <= 7 else 24)
+    lo, now = starts[0], time.time()
+    with conn() as c:
+        def rows(sql: str, *args) -> list[dict]:
+            return [dict(r) for r in c.execute(sql, args)]
+
+        def total(a: float, b: float) -> dict:
+            t = rows(f"SELECT COUNT(*) calls, IFNULL({_TOKENS},0) tokens, IFNULL(SUM(cost),0) cost, COUNT(DISTINCT user_id) users "
+                     "FROM llm_usage WHERE ts>=? AND ts<?", a, b)[0]
+            return t | {"errors": c.execute("SELECT COUNT(*) FROM events WHERE level='ERROR' AND ts>=? AND ts<?", (a, b)).fetchone()[0]}
+
+        prev = _before(starts, days)
+        first = c.execute("SELECT MIN(ts) FROM llm_usage").fetchone()[0]
+        calls = rows("SELECT CAST(ts/900 AS INT)*900 q, COUNT(*) calls, 0 errors FROM llm_usage WHERE ts>=? GROUP BY q", lo)
+        errors = rows("SELECT CAST(ts/900 AS INT)*900 q, 0 calls, COUNT(*) errors FROM events WHERE level='ERROR' AND ts>=? GROUP BY q", lo)
+        ok = dict(c.execute("SELECT task, MAX(ts) FROM llm_usage GROUP BY task").fetchall())
+        return {
+            "now": now, "days": days, "since": lo,
+            "total": total(lo, now + 1),
+            # 錯誤只留 EVENTS_KEEP_DAYS 天，更早的期間比不了
+            "previous": total(*prev) if first and first <= prev[0] else None,
+            "previous_errors": now - prev[0] <= config.EVENTS_KEEP_DAYS * 86400,
+            "series": _series(starts, calls + errors, ("calls", "errors")),
+            "flow": rows(f"SELECT task, model, COUNT(*) calls, {_TOKENS} tokens FROM llm_usage WHERE ts>=? "
+                         "GROUP BY task, model ORDER BY calls DESC", lo),
+            # since_ok＝最後一次成功之後失敗幾次：大於 0 就是還沒恢復
+            "failed": [r | {"last_ok": ok.get(r["task"]), "since_ok": c.execute(
+                "SELECT COUNT(*) FROM events WHERE level='ERROR' AND task=? AND ts>?", (r["task"], ok.get(r["task"]) or 0)).fetchone()[0]} for r in rows(
+                "SELECT task, COUNT(*) count, MAX(ts) last FROM events WHERE level='ERROR' AND task IS NOT NULL AND ts>=? "
+                "GROUP BY task ORDER BY count DESC", lo)],
+            "recent": rows("SELECT task, model, COUNT(*) calls FROM llm_usage WHERE ts>? GROUP BY task, model", since) if since else [],
+        }
+
+
+# 同一件事每次的編號、頁碼不同，比對時拿掉才會併成一件；4xx、5xx 狀態碼要留著，429 和 500 是兩件事
+_NOISE = re.compile(r"\breq_\w+|\bp\.\d+|\b0x[0-9a-f]+|\b[0-9a-f]{8,}(?:-[0-9a-f]+)*\b|(?<![\w.-])(?![45]\d\d\b)\d+", re.I)
+
+
+def issues() -> list[dict]:
+    """事件併成「一件一件的問題」（新的在前）：相同的錯誤算一件，使用者回報各自一件。
+    open＝還沒處理；標成處理好之後又發生，會自己變回 open，again 是之後又發生幾次。"""
+    with conn() as c:
+        until = dict(c.execute("SELECT key, until FROM issue_state").fetchall())
+        ok = dict(c.execute("SELECT task, MAX(ts) FROM llm_usage GROUP BY task").fetchall())
+        rows = c.execute(f"SELECT l.id, l.ts, l.level, l.source, l.user_id, l.paper_id, l.task, l.message, {_WHO} who, "
+                         "p.title FROM events l LEFT JOIN users u ON u.id=l.user_id LEFT JOIN papers p ON p.id=l.paper_id "
+                         "ORDER BY l.ts DESC, l.id DESC").fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            report = r["level"] == "REPORT"
+            key = f"r{r['id']}" if report else hashlib.sha1(
+                "|".join((r["level"], r["source"] or "", r["task"] or "", _NOISE.sub("#", r["message"] or ""))).encode()).hexdigest()[:12]
+            g = out.setdefault(key, {"key": key, "id": r["id"], "level": r["level"], "source": r["source"], "task": r["task"],
+                                     "message": r["message"], "count": 0, "again": 0, "last": r["ts"], "times": [], "users": {}, "papers": {},
+                                     "handled": until.get(key), "last_ok": ok.get(r["task"]), "related": []})
+            g["count"] += 1
+            g["first"] = r["ts"]
+            g["again"] += bool(g["handled"]) and r["ts"] > g["handled"]
+            g["times"].append(r["ts"])
+            if r["user_id"]:
+                g["users"].setdefault(r["user_id"], {"id": r["user_id"], "name": r["who"], "times": []})["times"].append(r["ts"])
+            if r["paper_id"]:
+                g["papers"].setdefault(r["paper_id"], {"id": r["paper_id"], "title": r["title"] or ""})
+        found = list(out.values())
+        for g in found:
+            g["open"] = g["level"] != "WARNING" and g["last"] > (g["handled"] or 0)
+            g["detail"] = c.execute("SELECT detail FROM events WHERE id=?", (g.pop("id"),)).fetchone()[0]
+        for g in found:  # 回報前後兩小時內，同一個人遇到的錯誤：多半就是原因
+            if g["level"] == "REPORT" and g["users"]:
+                uid = next(iter(g["users"]))
+                g["related"] = [o["key"] for o in found if o["level"] != "REPORT" and uid in o["users"]
+                                and any(abs(t - g["last"]) <= 7200 for t in o["users"][uid]["times"])]
+        for g in found:
+            g["users"] = [{"id": u["id"], "name": u["name"], "count": len(u["times"])} for u in g["users"].values()]
+            g["papers"] = list(g["papers"].values())
+    return found
+
+
+def set_issue(key: str, until: float | None) -> None:
+    """處理好了＝記下看到的最後一次發生時間；None＝放回待處理。"""
+    with conn() as c:
+        if until is None:
+            c.execute("DELETE FROM issue_state WHERE key=?", (key,))
+        else:
+            c.execute("INSERT OR REPLACE INTO issue_state (key, until) VALUES (?,?)", (key, until))
+
+
+def console_find(text: str) -> dict:
+    """後台的「找人或論文」：名稱、email、標題、檔名或 id 的一部分。"""
+    like = "%" + re.sub(r"([\\%_])", r"\\\1", text.strip()) + "%"
+    with conn() as c:
+        return {
+            "users": [dict(r) for r in c.execute(
+                "SELECT id, name, IFNULL(email,'') email FROM users WHERE id LIKE :q ESCAPE '\\' OR name LIKE :q ESCAPE '\\' "
+                "OR email LIKE :q ESCAPE '\\' ORDER BY name LIMIT 6", {"q": like})],
+            "papers": [dict(r) for r in c.execute(
+                f"SELECT l.id, l.title, l.filename, {_WHO} who FROM papers l LEFT JOIN users u ON u.id=l.user_id "
+                "WHERE l.id LIKE :q ESCAPE '\\' OR l.title LIKE :q ESCAPE '\\' OR l.filename LIKE :q ESCAPE '\\' "
+                "ORDER BY l.created DESC LIMIT 6", {"q": like})],
         }
 
 
 def usage_rows(days: int) -> list[tuple]:
-    """最近 days 天的每一筆呼叫（新的在前），給匯出 CSV；欄位順序同 main.USAGE_COLS。"""
+    """最近 days 天的每一筆呼叫（新的在前），給匯出 CSV；期間與用量頁相同，欄位順序同 main.USAGE_COLS。"""
     with conn() as c:
         return [tuple(r) for r in c.execute(
             "SELECT l.ts, COALESCE(NULLIF(u.email,''), u.name, l.user_id, ''), l.user_id, l.paper_id, p.title, "
             "l.task, l.model, l.input, l.output, l.cache_write, l.cache_read, l.cost FROM llm_usage l "
             "LEFT JOIN users u ON u.id=l.user_id LEFT JOIN papers p ON p.id=l.paper_id "
-            "WHERE l.ts>=? ORDER BY l.ts DESC", (time.time() - days * 86400,))]
+            "WHERE l.ts>=? ORDER BY l.ts DESC", (window(days)[0],))]
 
 
 def get_settings(uid: str) -> dict:
@@ -373,7 +520,7 @@ def delete_user_data(uid: str) -> list[str]:
 
 
 def console_users_list(admin_env: set[str]) -> list[dict]:
-    since = time.time() - 30 * 86400
+    since = window(30)[0]
     with conn() as c:
         rows = c.execute(
             "SELECT u.id, u.name, COALESCE(u.email, '') AS email, COALESCE(u.role, 'user') AS role, "
@@ -381,9 +528,11 @@ def console_users_list(admin_env: set[str]) -> list[dict]:
             "COALESCE(u.settings, '{}') AS settings, u.created, "
             "(SELECT COUNT(*) FROM papers p WHERE p.user_id=u.id) AS papers_count, "
             "(SELECT COUNT(*) FROM llm_usage l WHERE l.user_id=u.id AND l.ts>=?) AS calls_30d, "
-            "(SELECT COALESCE(SUM(l.cost), 0.0) FROM llm_usage l WHERE l.user_id=u.id AND l.ts>=?) AS cost_30d "
+            "(SELECT COALESCE(SUM(l.cost), 0.0) FROM llm_usage l WHERE l.user_id=u.id AND l.ts>=?) AS cost_30d, "
+            f"(SELECT COALESCE({_TOKENS}, 0) FROM llm_usage l WHERE l.user_id=u.id AND l.ts>=?) AS tokens_30d, "
+            "(SELECT MAX(l.ts) FROM llm_usage l WHERE l.user_id=u.id) AS last_used "
             "FROM users u ORDER BY u.created, u.id",
-            (since, since),
+            (since, since, since),
         ).fetchall()
     out = []
     for r in rows:
@@ -425,6 +574,13 @@ def add_paper(uid: str, pid: str, filename: str, title: str, meta: dict, sha256:
     with conn() as c:
         c.execute("INSERT INTO papers (id, user_id, filename, title, created, meta, sha256) VALUES (?,?,?,?,?,?,?)",
                   (pid, uid, filename, title, time.time(), json.dumps(meta, ensure_ascii=False), sha256))
+
+
+def reparsed(pid: str, meta: dict) -> None:
+    """重新解析過：換掉解析出來的內容。跟舊文字、舊的參考文獻編號綁在一起的快取要丟掉；翻譯和摘要留著，重做要花錢。"""
+    with conn() as c:
+        c.execute("UPDATE papers SET meta=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), pid))
+        c.execute("DELETE FROM cache WHERE paper_id=? AND kind IN ('digest', 'reference', 'cite_reason')", (pid,))
 
 
 def norm_title(t: str | None) -> str:
@@ -748,11 +904,16 @@ def delete_annotation(aid: str) -> None:
 
 
 # ---------- messages ----------
-def add_message(pid: str, role: str, content: str, ctx: str = "") -> None:
-    """ctx：這題附給模型的段落（聊天的段落累積式 RAG），前端不顯示。"""
+def add_message(pid: str, role: str, content: str, ctx: str = "") -> int:
+    """ctx：這題附給模型的段落（docs/chat-rag.md），前端不顯示。"""
     with conn() as c:
-        c.execute("INSERT INTO messages (paper_id, role, content, created, ctx) VALUES (?,?,?,?,?)",
-                  (pid, role, content, time.time(), ctx))
+        return c.execute("INSERT INTO messages (paper_id, role, content, created, ctx) VALUES (?,?,?,?,?)",
+                         (pid, role, content, time.time(), ctx)).lastrowid
+
+
+def set_message_ctx(mid: int, ctx: str) -> None:
+    with conn() as c:
+        c.execute("UPDATE messages SET ctx=? WHERE id=?", (ctx, mid))
 
 
 def list_messages(pid: str, limit: int = 50, ctx: bool = False) -> list[dict]:

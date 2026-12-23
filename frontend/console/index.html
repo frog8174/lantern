@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern 後台</title>
+<link id="favicon" rel="icon" type="image/svg+xml" href="data:,">
+<script src="../boot.js" data-fonts="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="console.css">
+</head>
+<body>
+<!-- 圖示：Lucide（ISC），16px、1.5 線寬 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-bars" viewBox="0 0 24 24"><path d="M6 20v-6M12 20V4M18 20v-10"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 6H14a3 3 0 0 1 3 3v0a3 3 0 0 1-3 3h-4a3 3 0 0 0-3 3v0a3 3 0 0 0 3 3h6.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7h6.5M12 12h9M12 17h6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-talk" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<nav id="rail" aria-label="後台">
+  <p class="brand">Lantern <span>後台</span></p>
+  <button type="button" id="findBtn" class="find"><svg class="i"><use href="#i-search"/></svg><span>找人或論文</span><kbd>Ctrl K</kbd></button>
+  <div class="links">
+    <a href="#overview" data-nav="overview"><svg class="i"><use href="#i-pulse"/></svg><span>總覽</span></a>
+    <a href="#issues" data-nav="issues"><svg class="i"><use href="#i-inbox"/></svg><span>問題</span><b id="navOpen" hidden></b></a>
+    <a href="#usage" data-nav="usage"><svg class="i"><use href="#i-bars"/></svg><span>用量</span></a>
+    <a href="#models" data-nav="models"><svg class="i"><use href="#i-route"/></svg><span>模型</span><i id="navDirty" title="有還沒儲存的修改" hidden></i></a>
+    <a href="#users" data-nav="users"><svg class="i"><use href="#i-users"/></svg><span>使用者</span></a>
+  </div>
+  <div class="railfoot">
+    <a href="/"><svg class="i"><use href="#i-back"/></svg><span>回到閱讀</span></a>
+    <button type="button" id="themeBtn"><svg class="i"><use href="#i-theme"/></svg><span id="themeName">主題</span></button>
+    <p id="ver"></p>
+  </div>
+</nav>
+
+<main id="main" tabindex="-1"></main>
+
+<dialog id="drawer" class="drawer" aria-labelledby="drawerHead"></dialog>
+<dialog id="finder" class="finder" aria-label="找人或論文">
+  <div class="finput"><svg class="i"><use href="#i-search"/></svg><input id="findQ" type="search" placeholder="名字、email、論文標題或檔名" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="findOut" aria-autocomplete="list"></div>
+  <div id="findOut" role="listbox" aria-label="結果"></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="console.js"></script>
+</body>
+</html>

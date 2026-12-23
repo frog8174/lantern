@@ -17,10 +17,11 @@ Ingress（Traefik，TLS）
 
 ## 1. 建映像
 ```bash
-docker build -t REGISTRY/lantern:0.1.0 .
-docker push REGISTRY/lantern:0.1.0
+docker build -t REGISTRY/lantern:0.5.0 .
+docker push REGISTRY/lantern:0.5.0
 ```
-`deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個。
+目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
+
 
 ## 2. 登入模式設定（password 或 OIDC）
 - **內建帳密（`AUTH_MODE=password`，預設推薦）**：不用架設外部 SSO，首次開啟網站依畫面提示建立第一位管理員，之後可在管理後台 **Console → 使用者** 建立帳號或決定是否開放註冊。
@@ -89,7 +90,13 @@ Ingress 這層不用額外設定：上傳大小預設無上限、SSE 預設即�
 - HTTP 轉 HTTPS：通常已在 `web` entrypoint 設好 redirect；沒有的話加 `--entryPoints.web.http.redirections.entryPoint.to=websecure`。
 - Traefik 會送 `X-Forwarded-Proto`，映像的 uvicorn 已開 `--proxy-headers`，登入的 redirect URI 會是 https。
 
+## 沒有外網
+- 介面用到的程式（PDF.js、KaTeX、筆記編輯器…）都在 `frontend/vendor/`，不必連外。網路字體連不到時改用電腦裡的字體，樣子會不同，功能不受影響。
+- 連不到 arXiv、Semantic Scholar、Crossref 時，匯入網址、引用卡片和相關論文不能用；上傳 PDF 照常。
+- 程式自己不會往外送資料：PyMuPDF 帶進來的 onnxruntime 預設會把使用資訊送到微軟，啟動時就關掉（`ORT_DISABLE_TELEMETRY=1`）。**0.4.0 沒有關**，還在用的話請在 ConfigMap 加上這一行。
+
 ## 常見問題
+- **啟動時說「寫不進資料夾」**：掛進來的資料夾要屬於 uid 10001：`sudo chown -R 10001:10001 <資料夾>`。`docker compose` 會自己處理，k8s 由 `fsGroup` 處理；直接 `docker run -v` 要自己做。
 - **登入後 redirect_uri 不符**：`PUBLIC_BASE_URL` 要和 Ingress host 完全一致（含 https）；Keycloak client 的 redirect URI 也要一致。
 - **Pod 連不到 Keycloak 公開網域**（叢集 hairpin）：在 Pod 裡 `curl https://keycloak…/realms/…/.well-known/openid-configuration` 測；不通時要加叢集內位址的設定（docs/auth.md 的 `OIDC_INTERNAL_URL`，目前未實作，需要時再做）。
 - **SSE 字一次全跳出來**：中間有東西在緩衝。Traefik 預設不會；檢查是否另外掛了 Buffering middleware 或前面還有一層代理／CDN。
@@ -99,7 +106,7 @@ Ingress 這層不用額外設定：上傳大小預設無上限、SSE 預設即�
 - **備份**：只要備份 PVC（`/data`）；SQLite 建議用 `sqlite3 /data/app.db ".backup …"` 或停機時複製。
 
 ## 待填
-- [ ] 映像倉庫（`kustomization.yaml` 的 `images.newName`）
+- [ ] 映像倉庫（`kustomization.yaml` 的 `images.newName`，預設是範例網址）
 - [ ] 正式網域與 TLS憑證設定（`ingress.yaml` 與 `PUBLIC_BASE_URL`）
 - [ ] 確認 IngressClass 名稱與 ClusterIssuer 名稱
 - [ ] Traefik `websecure` 的 `readTimeout` 是否要拉長（大檔上傳）

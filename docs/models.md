@@ -1,6 +1,6 @@
 # 模型配置、本機 GPU 建議與已知限制
 
-個人自架（`AUTH_MODE=local`）統一透過「管理後台 → 模型與系統 → `.env`」進行單層系統設定；團隊部署（`password` / `oidc`）則透過「個人 BYOK → 管理後台系統設定 → `.env` 環境變數」三層順序決定實際呼叫的模型。多數情況在網頁挑好服務商範本、填入 API Key 與模型名稱即可；需要細部調整或自架 vLLM 時再參考本頁。
+個人自架（`AUTH_MODE=local`）統一透過「管理後台 → 模型 → `.env`」進行單層系統設定；團隊部署（`password` / `oidc`）則透過「個人 BYOK → 管理後台系統設定 → `.env` 環境變數」三層順序決定實際呼叫的模型。多數情況在網頁挑好服務商範本、填入 API Key 與模型名稱即可；需要細部調整或自架 vLLM 時再參考本頁。
 
 ## 內建服務商範本
 
@@ -34,7 +34,7 @@ vllm serve QuantTrio/Qwen3.5-9B-AWQ --served-model-name qwen3.5-9b --port 8000 \
 
 - **Qwen3.5-9B**：文字、視覺看圖與 OCR 同一顆模型全包，64K context 足以將多數論文整篇送入。
 - **PaddleOCR-VL-1.6（選配）**：掃描版 PDF 較多時可另開服務，設定 `OCR_BASE_URL`、`OCR_MODEL` 與 `OCR_PROMPT=OCR:`。
-- **推理強度**：「管理後台 → 模型與系統」的「推理強度」（環境變數 `LLM_REASONING`），可選自動／關閉／低／中／高，預設「自動」＝不送參數、用模型自己的預設。各服務商的對應：OpenAI、Gemini、Ollama、新版 vLLM 用 `reasoning_effort`（關閉＝`none`）；自架 vLLM 的 Qwen、GLM 另外送 `chat_template_kwargs.enable_thinking=false`；DeepSeek 用 `thinking` 開關、強度只有低／高；OpenRouter 用 `reasoning.effort`；Claude 用 `output_config.effort`，關閉送 `thinking: disabled`。不是每個模型都能關閉或分級，被拒（HTTP 400）時會自動拿掉這個參數重送並記住。舊設定 `DISABLE_THINKING=true`、`LLM_EFFORT` 仍然有效。
+- **推理強度**：「管理後台 → 模型」的「推理強度」（環境變數 `LLM_REASONING`），可選自動／關閉／低／中／高，預設「自動」＝不送參數、用模型自己的預設。各服務商的對應：OpenAI、Gemini、Ollama、新版 vLLM 用 `reasoning_effort`（關閉＝`none`）；自架 vLLM 的 Qwen、GLM 另外送 `chat_template_kwargs.enable_thinking=false`；DeepSeek 用 `thinking` 開關、強度只有低／高；OpenRouter 用 `reasoning.effort`；Claude 用 `output_config.effort`，關閉送 `thinking: disabled`。不是每個模型都能關閉或分級，被拒（HTTP 400）時會自動拿掉這個參數重送並記住。舊設定 `DISABLE_THINKING=true`、`LLM_EFFORT` 仍然有效。
 
 ## 各 AI 元件獨立模型覆寫（`.env` 進階）
 

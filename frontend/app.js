@@ -6,11 +6,10 @@
  *   每頁旁邊另有一個 .twin（並排翻譯用的譯文頁），平常隱藏。
  *
  * 互動（仿 Moonlight）：選字 → 浮動工具列（解釋 / 螢光筆 / 翻譯 / 註解 / Ask AI）→ 浮動 AI 卡片；
- * 右側面板五個分頁：讀懂（摘要、解釋紀錄、聊天）｜標註｜筆記｜文獻｜Wiki。
+ * 右側面板四個分頁：問答（摘要、聊天）｜標註（含解釋紀錄）｜筆記｜延伸（文獻、相關論文、Wiki）。
  * PDF 區的捲軸換成「頁面導軌」（#rail），縮放與頁碼是右下角的浮動小控制。
  */
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -54,7 +53,7 @@ const S = {
   current: 0, observer: null, cropping: false, chatBusy: false,
   trMode: "off", tr: {}, trQueue: [], trBusy: false,  // 翻譯：tr[頁] = 區塊陣列
   hlColor: "yellow",
-  filter: { colors: new Set([...COLORS, "custom"]), auto: true, autoKinds: new Set(Object.keys(AUTO)), labels: true, q: "" },
+  filter: { colors: new Set([...COLORS, "custom"]), who: "all", autoKinds: new Set(Object.keys(AUTO)), labels: true, q: "" },
 };
 // 管理者開別人的論文（後端多給 owner）：唯讀，不寫標註、聊天、筆記（docs/admin.md）
 const RO = () => !!S.paper?.owner;
@@ -85,7 +84,7 @@ async function reach(path, opts) {
 }
 
 /** 讀 SSE：伺服器每推一段 data: {"t": "..."}，就呼叫 onText 一次。 */
-async function stream(path, { body, method = "POST" } = {}, onText) {
+async function stream(path, { body, method = "POST" } = {}, onText, onMeta) {
   const r = await reach(path, {
     method, headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
@@ -105,6 +104,7 @@ async function stream(path, { body, method = "POST" } = {}, onText) {
       if (line === "[DONE]") return full;
       const msg = JSON.parse(line);
       if (msg.error) throw new Error(msg.error);
+      if (msg.t === undefined) { onMeta?.(msg); continue; }
       full += msg.t;
       onText(full, msg.t);
     }
@@ -113,17 +113,41 @@ async function stream(path, { body, method = "POST" } = {}, onText) {
 }
 
 /* ---------------- Markdown + LaTeX 顯示 ---------------- */
+// 模型的回答可能被論文裡藏的字操控，所以當成外人寫的：只准排版用的標籤，不載入外部圖片，連結露出真正的網址
+const MD_SAFE = {
+  ALLOWED_TAGS: ["p", "br", "hr", "strong", "b", "em", "i", "u", "s", "del", "sub", "sup", "mark", "code", "pre", "blockquote", "ul", "ol", "li",
+    "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td", "a", "span"],
+  ALLOWED_ATTR: ["href", "class", "data-page", "align", "start"],
+};
+const outside = (t) => `<span class="mdout">${escapeHTML(t)}</span>`;
+marked.use({ renderer: { image: (href, title, text) => {
+  let host = ""; try { host = new URL(href, location.href).host; } catch { /* 網址壞掉就不寫 */ }
+  return outside(`圖片沒有載入${text ? `：${text}` : ""}${host ? `（來自 ${host}）` : ""}`);
+} } });
+DOMPurify.addHook("afterSanitizeAttributes", (n) => {
+  if (n.hasAttribute?.("class") && !/^(pref|mdout|mdurl|language-[\w-]+)$/.test(n.className)) n.removeAttribute("class");  // 不能冒用介面的樣式
+  if (n.tagName !== "A" || n.className === "pref") return;
+  let u; try { u = new URL(n.getAttribute("href")); } catch { /* 站內路徑、壞掉的網址：留字就好 */ }
+  if (!u || !/^https?:$/.test(u.protocol)) return n.removeAttribute("href");
+  n.target = "_blank"; n.rel = "noopener noreferrer nofollow";
+  let full = u.href; try { full = decodeURI(full); } catch { /* 解不開就照原樣 */ }
+  if (n.textContent.trim() !== full.replace(/\/$/, "") && n.textContent.trim() !== full) {
+    const s = n.ownerDocument.createElement("span"); s.className = "mdurl"; s.textContent = full.length > 80 ? full.slice(0, 80) + "…" : full; n.append(s);
+  }
+});
 function renderMD(el, text) {
   // 先把公式挖出來，避免 marked 把 _ 和 * 當成斜體
   const math = [];
   const protect = text.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$[^$\n]+?\$|\\\([^\n]+?\\\)/g, (m) => {
     math.push(m); return `@@MATH${math.length - 1}@@`;
   });
-  let html = DOMPurify.sanitize(marked.parse(protect));
-  html = html.replace(/@@MATH(\d+)@@/g, (_, i) => math[i].replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+  let html = marked.parse(protect).replace(/@@MATH(\d+)@@/g, (_, i) => escapeHTML(math[i]));
   // [p.3] → 可點擊跳頁
-  html = html.replace(/\[p\.?\s*(\d+)\]/gi, '<a class="pref" data-page="$1">p.$1</a>');
-  el.innerHTML = html;
+  // 也認得 [p.1, p.3]、[p.2–3]；規則和 backend/reading.py 的 _tidy 一樣，待查才標得到同一個連結
+  html = html.replace(/\[(?=p)(?:p\.?\s*)?\d+(?:\s*[–-]\s*(?:p\.?\s*)?\d+)?(?:\s*[,、，;；]\s*(?:p\.?\s*)?\d+(?:\s*[–-]\s*(?:p\.?\s*)?\d+)?)*\]/gi, (s) =>
+    [...s.matchAll(/(\d+)(?:\s*[–-]\s*(?:p\.?\s*)?(\d+))?/gi)].map(([, a, b]) => `<a class="pref" data-page="${a}">p.${b ? `${a}–${b}` : a}</a>`).join(" "))
+    .replace(/<\/a>(?=<a class="pref")/g, "</a> ");
+  el.innerHTML = DOMPurify.sanitize(html, MD_SAFE);  // 一定放最後：前面補進去的東西也要檢查
   el.classList.add("md");
   try {
     renderMathInElement(el, {
@@ -136,7 +160,9 @@ function renderMD(el, text) {
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a.pref");
-  if (a) goToPage(+a.dataset.page - 1);
+  if (!a) return;
+  goToPage(+a.dataset.page - 1);
+  if (a.closest("#chatOut, #summaryOut")) showSource(a);
 });
 
 function escapeHTML(s) {
@@ -233,8 +259,9 @@ $("#libSearch").addEventListener("keydown", async (e) => {
 });
 $("#searchClose").onclick = () => { $("#searchOut").hidden = true; };
 
-/** 薛西弗斯圖示（docs/design.md）：push＝推石（等待中）、summit＝石頭到頂（完成）、rest＝休息（空狀態浮水印）、fall＝石頭滾回（失敗，做好的保留）。純裝飾，文字另外寫。 */
+/** 薛西弗斯圖示（docs/design.md）：push＝推石（等待中，sisyphus.js 的 <sis-push>）、summit＝石頭到頂（完成）、rest＝休息（空狀態浮水印）、fall＝石頭滾回（失敗，做好的保留）。純裝飾，文字另外寫。 */
 function sisyphus(kind, size = 48, cls = "") {
+  if (kind === "push") return `<sis-push style="--sz:${size}px"></sis-push>`;
   const layers = kind === "rest" ? '<i class="f"></i>' : '<i class="r"></i><i class="f"></i><i class="s"></i>';
   return `<span class="sis sis-${kind} ${cls}" style="--sz:${size}px" aria-hidden="true">${layers}</span>`;
 }
@@ -284,6 +311,7 @@ async function ingest(promise, st = $("#ingestStatus")) {
 
 // ws：有帶就同時加入那個 workspace；st：顯示進度的元素
 function uploadFile(file, ws, st) {
+  if (file.size > 150 * 1024 * 1024) return ingest(Promise.reject(new Error("PDF 超過 150 MB")), st);  // 和後端 MAX_PDF_BYTES 一樣；先擋，不用傳完才知道
   const fd = new FormData();
   fd.append("file", file);
   if (ws) fd.append("workspace", ws);
@@ -302,6 +330,7 @@ async function openPaper(id) {
   // 從研究主題頁（或它的 Wiki）打開才記下來源；在閱讀頁裡換篇沿用原來的
   if (document.body.dataset.view !== "reader") S.fromWs = curWs;
   setView("reader");
+  if (store.get("lantern.night", "") && !isNight()) setNight(true);
   $("#backName").textContent = S.fromWs?.name || "全部論文";
   $("#btnHome").setAttribute("aria-label", `回到${S.fromWs ? `研究主題「${S.fromWs.name}」` : "全部論文"}`);
   loadSideList().catch(() => {});
@@ -317,7 +346,7 @@ async function openPaper(id) {
   S.firstPage?.();
   S.firstPage = pushLater((w) => $(".stage").append(w), 64, "打開論文中…", "vwait");  // renderPage 畫好第一頁就收
   try {
-    S.pdf = await pdfjsLib.getDocument(`/api/papers/${id}/pdf`).promise;
+    S.pdf = await pdfjsLib.getDocument({ url: `/api/papers/${id}/pdf`, isEvalSupported: false }).promise;
   } catch (e) {
     S.firstPage();
     throw e;
@@ -328,6 +357,8 @@ async function openPaper(id) {
   renderInfo();
   renderActivity();
   $("#summaryOut").innerHTML = "";
+  if (S.paper.summary) renderMD($("#summaryOut"), S.paper.summary);
+  showGist(false);
   loadPaperWiki(id);
   $("#relatedList").innerHTML = '<li class="muted small">按上方按鈕取得推薦（資料來自 Semantic Scholar）。</li>';
   closeAiCard();
@@ -356,6 +387,13 @@ function buildPages() {
     b.textContent = oc
       ? `這份 PDF 有 ${sc} 頁是掃描圖片，已用 OCR 轉成文字：聊天、摘要可用；這些頁無法選字，請改用「框選」問 AI。`
       : `這份 PDF 有 ${sc} 頁是掃描圖片且沒有 OCR，AI 讀不到這些頁。請設定視覺模型後重新匯入，或改用「框選」。`;
+    wrap.appendChild(b);
+  }
+  const hid = S.paper.hidden || [];
+  if (hid.length) {  // 看不見的字：可能是藏給 AI 看的指令，也可能只是排版殘留，讓使用者自己判斷
+    const b = document.createElement("details");
+    b.className = "banner hid";
+    b.innerHTML = `<summary>這份 PDF 有 ${hid.length} 頁藏著看不見的文字，沒有交給 AI</summary><ul>${hid.map((h) => `<li><span>第 ${h.page + 1} 頁</span>${escapeHTML(h.text)}</li>`).join("")}</ul>`;
     wrap.appendChild(b);
   }
   S.observer?.disconnect();
@@ -462,12 +500,13 @@ function drawHighlights(i) {
       m.style.top = `${y0 * 100}%`;
       m.title = a.comment;
       m.innerHTML = icon("comment");
-      m.onclick = () => { openPanel("notes"); flashItem(a.id); };
+      m.onclick = () => showNote(a.id);
       layer.appendChild(m);
     }
   }
   drawLabels(i, layer);
   markTranslation(i);
+  drawMarg(i);
 }
 
 /* 自動標註的頁邊標籤：寬螢幕放在紙外的留白（#pages 的 --mgut），細線箭頭指回那段字的第一行；
@@ -518,7 +557,7 @@ function drawLabels(i, layer) {
       };
       b.onmouseenter = b.onfocus = () => hot(true);
       b.onmouseleave = b.onblur = () => hot(false);
-      b.onclick = () => { openPanel("notes"); flashItem(a.id); };
+      b.onclick = () => showNote(a.id);
       layer.appendChild(b);
     }
   }
@@ -561,8 +600,9 @@ const overlap = (r, b) => Math.max(0, Math.min(r[2], b[2]) - Math.max(r[0], b[0]
 
 function visibleOnPage(a) {
   const f = S.filter;
+  if (f.who !== "all" && (f.who === "ai") !== !!AUTO[a.kind]) return false;
   if (a.kind === "user") return f.colors.has(colorKey(a.color));
-  if (AUTO[a.kind]) return f.auto && f.autoKinds.has(a.kind);
+  if (AUTO[a.kind]) return f.autoKinds.has(a.kind);
   return true;
 }
 
@@ -583,12 +623,13 @@ $("#viewer").addEventListener("scroll", () => {
   if (document.activeElement !== $("#pageInput")) $("#pageInput").value = S.current + 1;
   syncRail();
   markOutline();
+  followNotes();
 }, { passive: true });
 
 /* ---------------- 頁面導軌：取代閱讀區的捲軸 ----------------
  * 座標都取自 #viewer 這個真正的捲動容器：導軌高度 ↔ scrollHeight。滾輪、觸控板、鍵盤照常捲 #viewer，
  * 導軌只跟著畫。刻度＝有螢光筆或註解的頁，放在那頁最上面一個標註的位置。 */
-const viewerEl = $("#viewer"), rail = $("#rail");
+const viewerEl = $("#viewer"), rail = $("#rail"), nightEl = $("#night"), ridge = $("#ridge");
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
 function drawRail() {
   if (!S.pages.length) return;
@@ -602,8 +643,9 @@ function drawRail() {
       style="top:${((el.offsetTop + y * el.offsetHeight) / H) * 100}%"></button>` : "";
   }).join("");
   $(".rend", rail).textContent = S.pages.length;
-  rail.setAttribute("aria-valuemax", S.pages.length);
+  [rail, ridge].forEach((el) => el.setAttribute("aria-valuemax", S.pages.length));
   syncRail();
+  if (isNight()) drawRidge();
 }
 function syncRail() {
   const H = viewerEl.scrollHeight || 1, n = S.pages.length, cur = S.current + 1;
@@ -612,10 +654,13 @@ function syncRail() {
   const lab = $(".rcur", rail);
   lab.textContent = cur;
   lab.style.top = `${Math.min(97, Math.max(3, top + h / 2))}%`;
-  rail.classList.toggle("at-start", top + h / 2 < 8);
-  rail.classList.toggle("at-end", top + h / 2 > 92);
-  rail.setAttribute("aria-valuenow", cur);
-  rail.setAttribute("aria-valuetext", `第 ${cur} 頁，共 ${n} 頁`);
+  rail.classList.toggle("at-start", cur === 1 || top + h / 2 < 8);
+  rail.classList.toggle("at-end", cur === n || top + h / 2 > 92);
+  for (const el of [rail, ridge]) {
+    el.setAttribute("aria-valuenow", cur);
+    el.setAttribute("aria-valuetext", `第 ${cur} 頁，共 ${n} 頁`);
+  }
+  if (isNight()) syncRidge();
 }
 rail.addEventListener("pointerdown", (e) => {
   if (!S.pages.length || e.button !== 0) return;
@@ -636,14 +681,14 @@ rail.addEventListener("pointerdown", (e) => {
     rail.classList.remove("dragging");
   }, { once: true });
 });
-rail.addEventListener("keydown", (e) => {
+[$("#rail"), $("#ridge")].forEach((el) => el.addEventListener("keydown", (e) => {
   const n = S.pages.length, c = S.current;
   const to = { ArrowDown: c + 1, ArrowRight: c + 1, PageDown: c + 1, ArrowUp: c - 1, ArrowLeft: c - 1, PageUp: c - 1, Home: 0, End: n - 1 }[e.key];
   if (to == null || !n) return;
   e.preventDefault();
   // 直接跳（不平滑）：連按時 S.current 才跟得上
   S.pages[Math.max(0, Math.min(n - 1, to))].el.scrollIntoView({ block: "start" });
-});
+}));
 // 視窗或面板寬度變了：scrollHeight 跟著變，刻度位置要重算
 let railRaf = 0;
 new ResizeObserver(() => { if (!railRaf) railRaf = requestAnimationFrame(() => { railRaf = 0; drawRail(); }); }).observe(viewerEl);
@@ -734,10 +779,11 @@ function smoothZoom(f, cx, cy, delay = 160) {
   wrap.style.transform = `scale(${zoomPend})`;
   wrap.classList.add("zooming");  // 紙外標籤字級固定，縮放中先淡出，定案後在新位置淡入
   $("#zoomLabel").textContent = `${Math.round(S.scale * zoomPend * 100)}%`;
+  if (isNight() && !zoomT) (function look() { lampRoom(); if (zoomT) requestAnimationFrame(look); })();  // 縮放途中紙就可能蓋到燈
   clearTimeout(zoomT);
   zoomT = setTimeout(() => {
     const g = zoomPend, at = zoomAt;
-    zoomPend = 1; zoomAt = null;
+    zoomPend = 1; zoomAt = null; zoomT = 0;
     wrap.style.transition = wrap.style.transform = "";
     zoom(g, at);
     setTimeout(() => wrap.classList.remove("zooming"), 30);  // 隔一下才拿掉，新畫的標籤才有淡入（rAF 在背景分頁會停）
@@ -853,11 +899,197 @@ $("#panelDock").onclick = () => setPanelFloat(false);
 makeDraggable(panelEl, $(".phead", panelEl));
 if (store.get("lantern.panelFloat", "")) setPanelFloat(true);
 
+/* ---------------- 燈下模式 ----------------
+ * 關掉房間的燈，學生燈沿著直桿滑到游標那一行；螢光筆、註解、AI 解釋照原文高度排在紙的右邊；
+ * 頁面導軌換成底部的稜線，薛西弗斯推著石頭跟著進度走（sisyphus.js），讀完就到山頂；小石堆是章節。 */
+const isNight = () => document.body.classList.contains("night");
+const margView = matchMedia("(min-width: 1200px)");  // 放得下頁邊的寬度；不夠就只留燈和山坡
+margView.addEventListener("change", refreshHighlights);
+// 稜線圖（ground.webp，2688×128）每 1/80 寬度的地面高度，0＝圖頂、1＝圖底；換圖要重量
+const RIDGE_Y = [.612, .609, .61, .617, .622, .614, .596, .588, .585, .58, .582, .579, .565, .55, .552, .556, .557, .559, .556, .557, .551, .53, .509, .509, .512, .503, .494,
+  .496, .511, .517, .508, .495, .471, .45, .468, .484, .489, .485, .475, .462, .452, .446, .442, .425, .41, .403, .398, .404, .409, .407, .391, .376, .377, .372,
+  .368, .363, .354, .345, .345, .349, .348, .343, .338, .342, .343, .329, .318, .316, .312, .307, .298, .294, .3, .304, .296, .28, .202, .19, .197, .199, .2];
+const RX0 = 0.075, RXW = 0.88, ridgeX = (p) => RX0 + RXW * p;  // 進度 0~1 → 稜線上的水平位置
+/** 稜線上水平 px → 地面高度 px。 */
+function groundY(px) {
+  const W = ridge.clientWidth || 1, k = Math.max(0, Math.min(79.999, px / W * 80)), i = Math.floor(k);
+  return (RIDGE_Y[i] + (RIDGE_Y[i + 1] - RIDGE_Y[i]) * (k - i)) * W * 128 / 2688;
+}
+const ridgeMan = Sisyphus.mount($(".rgman", ridge), groundY);
+const scrollMax = () => Math.max(1, viewerEl.scrollHeight - viewerEl.clientHeight);
+
+let panelBefore = false;
+/* 兩種燈：desk＝檯燈，照亮游標那一行上下；spot＝聚光，只照游標周圍。各記各的範圍（0–1，旋鈕的位置） */
+const LAMP_V = .54, lampV = { desk: LAMP_V, spot: LAMP_V };  // .54＝預設範圍，旋鈕大約朝正上方
+const lampKind = () => document.body.classList.contains("spot") ? "spot" : "desk";
+function setLamp(kind, v = lampV[kind]) {
+  lampV[kind] = v = Math.min(1, Math.max(0, v));
+  document.body.classList.toggle("spot", kind === "spot");
+  store.set("lantern.lampKind", kind); store.set(`lantern.lamp.${kind}`, v === LAMP_V ? "" : v.toFixed(3));
+  const k = 5.5 ** (v - LAMP_V);  // 等比：每轉一格，範圍都差同樣的倍數；最小約 0.4 倍、最大約 2.2 倍
+  nightEl.style.setProperty(kind === "spot" ? "--spot" : "--r", kind === "spot" ? `${(200 * k).toFixed(1)}px` : k.toFixed(3));
+  $$("#lampKind button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === kind));
+  const knob = $("#lampKnob"), pct = Math.round(v * 100);
+  knob.style.setProperty("--v", v); knob.setAttribute("aria-valuenow", pct);
+  knob.setAttribute("aria-valuetext", `${kind === "spot" ? "聚光" : "檯燈"}範圍 ${Math.round(k * 100)}%`);
+}
+for (const k of ["desk", "spot"]) lampV[k] = parseFloat(store.get(`lantern.lamp.${k}`, "")) || LAMP_V;
+{ const last = store.get("lantern.lampKind", "") === "spot" ? ["desk", "spot"] : ["spot", "desk"]; last.forEach((k) => setLamp(k)); }  // 兩種都套用一次，上次用的放最後
+$("#lampKind").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) setLamp(b.dataset.m); };
+{
+  const knob = $("#lampKnob"), turn = (d) => setLamp(lampKind(), lampV[lampKind()] + d);
+  knob.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); knob.focus({ preventScroll: true, focusVisible: false }); knob.setPointerCapture(e.pointerId);
+    let x = e.clientX, y = e.clientY;
+    const move = (ev) => { turn((ev.clientX - x + y - ev.clientY) / 160); x = ev.clientX; y = ev.clientY; };  // 往右或往上＝放大，160px 轉到底
+    knob.addEventListener("pointermove", move); knob.classList.add("turning");
+    knob.addEventListener("lostpointercapture", () => { knob.removeEventListener("pointermove", move); knob.classList.remove("turning"); }, { once: true });
+  });
+  knob.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); turn(e.deltaY < 0 ? .05 : -.05); }, { passive: false });
+  knob.addEventListener("keydown", (e) => {
+    const d = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05, PageUp: .2, PageDown: -.2, Home: -1, End: 1 }[e.key];
+    if (d) { e.preventDefault(); e.stopPropagation(); turn(d); }
+  });
+  knob.addEventListener("dblclick", () => setLamp(lampKind(), LAMP_V));
+}
+function setNight(on) {
+  document.body.classList.toggle("night", on);
+  $("#btnNight").setAttribute("aria-pressed", on);
+  store.set("lantern.night", on ? "1" : "");
+  if (on) panelBefore = !mainEl.classList.contains("nopanel");
+  mainEl.classList.toggle("nopanel", on || !panelBefore);  // 註解改放頁邊，面板先收起來；離開時還原
+  refreshHighlights();
+  drawRail();
+}
+$("#btnNight").onclick = () => setNight(!isNight());
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "l" || e.ctrlKey || e.metaKey || e.altKey || document.body.dataset.view !== "reader") return;
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable || $("dialog[open]")) return;
+  if (!e.shiftKey) return setNight(!isNight());
+  setLamp(isNight() && lampKind() === "spot" ? "desk" : "spot");  // Shift+L：直接進聚光；已經在聚光就換回檯燈
+  if (!isNight()) setNight(true);
+});
+// 燈跟著游標；觸控沒有游標：檯燈停在畫面上方四成，聚光照最後點的地方
+const aimLamp = (e) => {
+  if (!isNight() || e.target.closest("#ridge, .zoomctl")) return;
+  const r = e.currentTarget.getBoundingClientRect(), y = e.clientY - r.top;
+  nightEl.style.setProperty("--ly", `${Math.min(y, r.height - 190)}px`);
+  nightEl.style.setProperty("--sx", `${e.clientX - r.left}px`); nightEl.style.setProperty("--sy", `${y}px`);
+};
+$(".stage").addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") aimLamp(e); });
+$(".stage").addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && lampKind() === "spot") aimLamp(e); });
+
+/** 檯燈擺在桌上，不是夾在紙上：位置只看閱讀區多寬，和縮放、捲動無關（以前跟著紙的左緣，縮放一停就瞬移兩百多 px）。 */
+function placeLamp() {
+  const W = $(".stage").clientWidth, pw = (S.paper?.page_sizes[0]?.[0] || 595) * 1.2, marg = margView.matches && S.trMode !== "side";
+  const left = marg ? 208 + Math.max(0, W - 580 - pw) / 2 : Math.max(0, W - pw) / 2;  // 120% 時紙的左緣（.prow 的左右留白是 208 和 372）
+  nightEl.style.setProperty("--px", `${left}px`);
+  nightEl.style.setProperty("--cx", `${left + pw * 0.24}px`);
+  nightEl.classList.toggle("tight", left < 240);  // 左邊放不下燈：只留光
+  lampRoom();
+}
+/** 紙放大到燈底下時燈淡出，讓出來再淡入；進出差 24px，停在邊界上才不會一直閃。 */
+function lampRoom() {
+  const pg = S.pages[S.current]?.el; if (!pg) return;
+  const lampRight = parseFloat(nightEl.style.getPropertyValue("--px")) - 80, gap = pg.getBoundingClientRect().left - $(".stage").getBoundingClientRect().left - lampRight;
+  nightEl.classList.toggle("covered", nightEl.classList.contains("covered") ? gap < 24 : gap < 0);
+}
+
+function drawRidge() {
+  const W = ridge.clientWidth;
+  placeLamp();
+  const top0 = viewerEl.getBoundingClientRect().top - viewerEl.scrollTop;  // 不用 offsetTop：這個模式的 .prow 有定位，基準不是 #viewer
+  const at = (page, y = 0) => { const r = S.pages[page]?.el.getBoundingClientRect(); return r ? W * ridgeX(Math.min(1, (r.top - top0 + y * r.height) / scrollMax())) : 0; };
+  // 章節：取最上面、至少有三個標題的那一層；同一頁擠在一起的只留第一個。放得下才寫名字，放不下的指到才出現
+  const lv = [1, 2, 3].find((l) => outline.filter((o) => o.level === l).length > 2);
+  const secs = outline.filter((o) => o.level === lv).map((o) => ({ ...o, x: at(o.page) })).filter((o, i, a) => !i || o.x - a[i - 1].x > 14);
+  $(".rgmarks", ridge).innerHTML = secs.map((o, i) => {
+    const room = (secs[i + 1]?.x ?? W - 72) - o.x - 16;
+    return `<button class="rgsec${room < 64 ? " tight" : ""}" tabindex="-1" data-page="${o.page}" style="left:${o.x}px;top:${groundY(o.x)}px;--room:${Math.max(room, 64)}px;--dy:${ridge.clientHeight - groundY(o.x) - 20}px" title="${escapeHTML(o.title)}，第 ${o.page + 1} 頁"><svg aria-hidden="true"><use href="#i-cairn"/></svg><span>${escapeHTML(o.title)}</span></button>`;
+  }).join("") + S.annotations.filter((a) => !AUTO[a.kind] && a.rects[0]).map((a) => {
+    const x = at(a.page, a.rects[0][1]);
+    return `<button class="rgnote" tabindex="-1" data-page="${a.page}" style="left:${x}px;top:${groundY(x)}px" title="${escapeHTML(`第 ${a.page + 1} 頁：${(a.comment || a.text).slice(0, 60)}`)}"></button>`;
+  }).join("");
+  syncRidge();
+}
+function syncRidge() {
+  lampRoom();
+  const p = Math.min(1, viewerEl.scrollTop / scrollMax()), x = ridgeX(p), end = p > 0.985;
+  ridgeMan.to(x * ridge.clientWidth, end);
+  ridge.classList.toggle("top", end);
+  ridge.style.setProperty("--p", `${end ? 110 : x * 100}%`);
+  $(".rgpage", ridge).textContent = `${S.current + 1} / ${S.pages.length}`;
+  const secs = $$(".rgsec", ridge), cur = secs.filter((b) => +b.dataset.page <= S.current).pop();
+  secs.forEach((b) => { b.classList.toggle("past", +b.dataset.page <= S.current); b.classList.toggle("cur", b === cur); });
+}
+ridge.addEventListener("pointerdown", (e) => {
+  if (!S.pages.length || e.button !== 0) return;
+  e.preventDefault();
+  const m = e.target.closest("[data-page]");
+  if (m) return goToPage(+m.dataset.page);
+  ridge.focus({ preventScroll: true, focusVisible: false });
+  const go = (ev) => { const r = ridge.getBoundingClientRect(); viewerEl.scrollTop = (((ev.clientX - r.left) / r.width - RX0) / RXW) * scrollMax(); };
+  go(e);
+  ridge.setPointerCapture(e.pointerId);
+  ridge.addEventListener("pointermove", go);
+  ridge.addEventListener("lostpointercapture", () => ridge.removeEventListener("pointermove", go), { once: true });
+});
+
+/** 頁邊：這頁的螢光筆、註解、AI 解釋（自動標註已經有左邊的標籤）。並排翻譯時右邊是譯文頁，不畫。 */
+function drawMarg(i) {
+  const pg = S.pages[i], row = pg.el.parentElement;
+  $(".marg", row)?.remove();
+  if (!isNight() || S.trMode === "side" || !margView.matches) return;
+  const list = S.annotations.filter((a) => a.page === i && !AUTO[a.kind] && a.rects[0] && visibleOnPage(a)).sort((a, b) => a.rects[0][1] - b.rects[0][1]);
+  if (!list.length) return;
+  const ul = document.createElement("ul");
+  ul.className = "notes marg";
+  for (const a of list) {
+    const li = noteCard(a), hot = (on) => $$(`.hl[data-id="${a.id}"]`, pg.el).forEach((d) => d.classList.toggle("hot", on));
+    li.dataset.y = (a.rects[0][1] + a.rects[0][3]) / 2;
+    if (a.kind === "explain") $("details", li).open = true;
+    li.onmouseenter = () => hot(true);
+    li.onmouseleave = () => hot(false);
+    li.oninput = () => layoutMarg(ul);
+    ul.append(li);
+  }
+  row.append(ul);
+  layoutMarg(ul);
+}
+/** 每張對齊原文那一行，擠到就往下讓；超出頁底再整批往上推。 */
+function layoutMarg(ul) {
+  const H = ul.parentElement.firstElementChild.offsetHeight, items = [...ul.children], GAP = 16;
+  let y = 0;
+  const top = items.map((li) => { const t = Math.max(y, li.dataset.y * H - 14); y = t + li.offsetHeight + GAP; return t; });
+  let floor = H + GAP;
+  for (let k = items.length - 1; k >= 0; k--) { top[k] = Math.max(0, Math.min(top[k], floor - GAP - items[k].offsetHeight)); floor = top[k]; }
+  items.forEach((li, k) => { li.style.top = `${top[k]}px`; li.style.setProperty("--lead", `${li.dataset.y * H - top[k]}px`); });
+}
+
 /* ---------------- 大綱（可收合） ---------------- */
 let outline = [];
+const BACK = /^[\d.\s]*(ethic|declarations?\b|credit |data (and code )?availab|code (and data )?availab|acknowledg|funding|conflicts? of|competing |author(s|'s|s')? contrib|supplement|致[謝谢]|誌謝|[聲声]明|利益|作者[貢贡]|[資资]料可|[數数]据可|[經经][費费]|基金)/i;
+/** 整理大綱：拿掉重複的論文標題那一層；連續兩條以上的聲明、致謝收成一條，把位置留給正文 */
+function tidyOutline(items) {
+  if (!items.length) return items;
+  const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), t = norm(items[0].title), top = items[0].level;
+  if (items.length > 1 && t.length > 12 && norm(S.paper.title).startsWith(t.slice(0, 40)) && items.slice(1).every((i) => i.level > top))
+    items = items.slice(1).map((i) => ({ ...i, level: i.level - 1 }));
+  const out = [];
+  for (let i = 0; i < items.length;) {
+    let j = i;
+    while (j < items.length && BACK.test(items[j].title.trim()) && items[j].level === items[i].level) j++;
+    if (j - i < 2) { out.push(items[i++]); continue; }
+    out.push({ level: items[i].level, page: items[i].page, title: "聲明與致謝", back: true }, ...items.slice(i, j).map((x) => ({ ...x, level: x.level + 1 })));
+    i = j;
+  }
+  return out;
+}
 function renderOutline(items) {
+  items = tidyOutline(items);
   // 項目多時預設全部收起，只看得到第一層
-  outline = items.map((it, i) => ({ ...it, open: items.length <= 25, parent: (items[i + 1]?.level ?? 0) > it.level }));
+  outline = items.map((it, i) => ({ ...it, open: items.length <= 25 && !it.back, parent: (items[i + 1]?.level ?? 0) > it.level }));
   drawOutline();
 }
 function drawOutline() {
@@ -879,6 +1111,9 @@ function drawOutline() {
     };
     ul.appendChild(li);
   }
+  // 收起來時左緣的刻度：一條是一個大章節，讀到的那條亮著
+  const top = Math.min(...outline.map((i) => i.level));
+  $("#libTicks").innerHTML = outline.filter((i) => i.level === top).slice(0, 40).map((i) => `<i data-page="${i.page}"></i>`).join("");
   markOutline();
 }
 /** 目前章節：看得到的大綱項目裡，最後一個起始頁不超過目前頁的那個，用燈光色標示。 */
@@ -886,6 +1121,8 @@ function markOutline() {
   const items = $$("#outline li[data-page]");
   const cur = items.filter((li) => +li.dataset.page <= S.current).pop();
   items.forEach((li) => (li === cur ? li.setAttribute("aria-current", "location") : li.removeAttribute("aria-current")));
+  const ticks = $$("#libTicks i"), on = ticks.filter((t) => +t.dataset.page <= S.current).pop();
+  ticks.forEach((t) => t.classList.toggle("cur", t === on));
 }
 $("#btnAiOutline").onclick = async () => {
   if (!S.paper) return;
@@ -1180,11 +1417,11 @@ function closeAiCard() { card.hidden = true; cardJob++; }
 
 /** 串流一段回答到 target，回傳完整文字；失敗就在 target 顯示錯誤並回傳 null。 */
 // wait：第一段文字出來前，在 target 裡放多大的推石（0 = 不放）
-async function streamInto(target, url, body, method = "POST", wait = 0) {
+async function streamInto(target, url, body, method = "POST", wait = 0, onMeta) {
   target.classList.add("cursor");
   const stop = wait ? pushLater((w) => target.append(w), wait, "回答中…") : () => {};
   try {
-    const full = await stream(url, { body, method }, (t) => { stop(); renderMD(target, t); });
+    const full = await stream(url, { body, method }, (t) => { stop(); renderMD(target, t); }, onMeta);
     renderMD(target, full);
     return full;
   } catch (e) {
@@ -1204,7 +1441,7 @@ async function streamInto(target, url, body, method = "POST", wait = 0) {
 const qa = (q, a) => (q ? `**問：** ${q}\n\n${a}` : a);
 
 /**
- * prior + annId：從「解釋」分頁接續舊對話（不重新產生，直接顯示先前的問答）。
+ * prior + annId：從「標註」分頁接續舊對話（不重新產生，直接顯示先前的問答）。
  * card.thread 是整串對話的 Markdown，追問時當作 history 送給後端，也會存回解釋紀錄。
  */
 async function aiCard({ title, anchor, quote = "", url, body, method = "POST", question = "", save = null,
@@ -1253,13 +1490,14 @@ $(".afollow", card).addEventListener("submit", async (e) => {
   out.scrollIntoView({ block: "end" });
   const full = await streamInto(out, url, body);
   if (!full || job !== cardJob) return;
-  // 追問也存回解釋紀錄，之後關掉卡片還能從「解釋」分頁接續
+  // 追問也存回解釋紀錄，之後關掉卡片還能從「標註」分頁接續
   card.thread = `${card.thread}\n\n---\n\n${qa(q, full)}`;
   const a = S.annotations.find((x) => x.id === card.annId);
   if (a) {
     a.comment = card.thread;
     api(`/api/annotations/${a.id}`, { method: "PATCH", body: { comment: a.comment } });
-    renderExplains();
+    renderNotes();
+    drawMarg(a.page);
   }
 });
 card.addEventListener("click", (e) => {
@@ -1314,7 +1552,7 @@ function commentEditor(sel) {
                           comment: ta.value.trim() });
     closeAiCard();
     getSelection().removeAllRanges();
-    openPanel("notes");
+    if (!isNight()) openPanel("notes");  // 燈下模式：註解已經出現在旁邊的頁邊
   };
 }
 
@@ -1618,7 +1856,7 @@ const textFollowup = (text, page) => (q, history) =>
 const imageFollowup = (image, page) => (q, history) =>
   ({ url: `/api/papers/${S.paper.id}/explain-image`, body: { image, page, question: q, history } });
 
-/** 從「解釋」分頁接續之前的對話；框選的會從 PDF 重新切出當時那塊區域的圖。 */
+/** 從「標註」分頁接續之前的對話；框選的會從 PDF 重新切出當時那塊區域的圖。 */
 async function resumeExplain(a, anchor) {
   const short = a.text.length > 18 ? `${a.text.slice(0, 18)}…` : a.text;
   if (a.color === "image" || a.text.startsWith("［")) {  // 舊紀錄沒有 image 標記，用「［框選區域］」這類文字判斷
@@ -1798,9 +2036,7 @@ $("#btnHighlight").onclick = async () => {
     const auto = await api(`/api/papers/${S.paper.id}/auto-highlight${refresh ? "?refresh=true" : ""}`, { method: "POST" });
     S.annotations = S.annotations.filter((a) => !a.kind.startsWith("auto:")).concat(auto);
     auto.forEach(alignHighlight);  // 已翻好的頁馬上同步到譯文；沒翻的頁等翻完時補
-    S.filter.auto = true;
-    $("#showAuto").checked = true;
-    S.pages.forEach((_, i) => drawHighlights(i));
+    setNoteWho("all");
     renderActivity();
     openPanel("notes");
   } catch (e) {
@@ -1814,30 +2050,47 @@ $("#btnHighlight").onclick = async () => {
 /* ---------------- 活動面板 ---------------- */
 function openPanel(name) {
   $("main").classList.remove("nopanel");
+  selectTab(name);
+}
+function selectTab(name) {
+  store.set("lantern.tab", name);  // 重新整理後停在同一個分頁
   $$(".tabs button[data-tab]").forEach((b) => {
+    b.tabIndex = b.dataset.tab === name ? 0 : -1;
     b.classList.toggle("on", b.dataset.tab === name);
     b.setAttribute("aria-selected", b.dataset.tab === name);
   });
   $$(".tab").forEach((t) => t.classList.toggle("on", t.id === `tab-${name}`));
   nbWideApply();  // 展開書寫只跟著「筆記」分頁
+  if (name === "notes") followNotes(true);
 }
 $$(".tabs button[data-tab]").forEach((b) => (b.onclick = () => openPanel(b.dataset.tab)));
+$(".tabs").addEventListener("keydown", (e) => {  // 左右鍵、Home、End 換分頁
+  const all = $$(".tabs button[data-tab]").filter((b) => b.offsetParent), i = all.indexOf(e.target);
+  const to = i < 0 ? -1 : { ArrowRight: (i + 1) % all.length, ArrowLeft: (i + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[e.key] ?? -1;
+  if (to < 0) return;
+  e.preventDefault(); openPanel(all[to].dataset.tab); all[to].focus();
+});
 
+function showNote(id) {
+  if (!$(`.marg li[data-id="${id}"]`)) openPanel("notes");
+  flashItem(id);
+}
 function flashItem(id) {
   setTimeout(() => {
-    const li = $(`.notes li[data-id="${id}"]`);
-    if (li) { li.scrollIntoView({ block: "center" }); li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1600); }
+    const li = $(`.marg li[data-id="${id}"]`) || $(`.notes li[data-id="${id}"]`);
+    if (li) { if (!li.closest(".marg")) expandNote(li); li.scrollIntoView({ block: "center" }); li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1600); }
   }, 50);
 }
 
 function renderInfo() {
   const p = S.paper;
-  $("#paperInfo").innerHTML = `<h3>${escapeHTML(p.title)}</h3>
-    <div class="small muted">${p.num_pages} 頁　${p.references} 筆參考文獻　${escapeHTML(p.filename)}</div>
-    ${p.abstract ? `<details open><summary class="small">摘要（原文）</summary><p class="small">${escapeHTML(p.abstract)}</p></details>` : ""}`;
+  // 標題頂列已經有了；原文摘要論文第一頁就看得到，預設收著
+  const n = `<span class="fr">${p.num_pages} 頁　${p.references} 筆文獻</span>`;
+  $("#paperInfo").innerHTML = p.abstract ? `<details><summary class="small">原文摘要${n}</summary><p lang="en">${escapeHTML(p.abstract)}</p></details>`
+    : `<div class="small muted">${n}</div>`;
 }
 
-function renderActivity() { renderNotes(); renderExplains(); renderComments(); drawRail(); }
+function renderActivity() { renderNotes(); drawRail(); }
 
 // 標註分頁的篩選器
 $("#colorFilter").innerHTML = [...COLORS, "custom"].map((c) =>
@@ -1856,10 +2109,20 @@ $("#autoFilter").onchange = (e) => {
   e.target.checked ? S.filter.autoKinds.add(k) : S.filter.autoKinds.delete(k);
   refreshHighlights();
 };
-$("#showAuto").onchange = (e) => { S.filter.auto = e.target.checked; refreshHighlights(); };
+$("#noteWho").onclick = (e) => { const b = e.target.closest("[data-w]"); if (b) setNoteWho(b.dataset.w); };
+function setNoteWho(w) {
+  S.filter.who = w;
+  $$("#noteWho button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === w)));
+  refreshHighlights();
+}
+$("#noteFilter").onclick = (e) => { const on = $("#noteMore").hidden; $("#noteMore").hidden = !on; e.currentTarget.setAttribute("aria-expanded", on); };
 $("#showLabels").onchange = (e) => { S.filter.labels = e.target.checked; refreshHighlights(); };
-$("#noteSearch").oninput = (e) => { S.filter.q = e.target.value.trim().toLowerCase(); renderNotes(); };
-function refreshHighlights() { S.pages.forEach((_, i) => drawHighlights(i)); renderNotes(); }
+$("#noteSearch").oninput = (e) => { S.filter.q = e.target.value.trim().toLowerCase(); refreshHighlights(); };
+function refreshHighlights() {
+  const f = S.filter;
+  $("#noteFilter").textContent = f.q || f.colors.size <= COLORS.length || f.autoKinds.size < 3 ? "篩選中" : "篩選";  // 收起來也看得出有東西被濾掉
+  S.pages.forEach((_, i) => drawHighlights(i)); renderNotes();
+}
 
 function noteItem(a, inner) {
   const li = document.createElement("li");
@@ -1872,36 +2135,20 @@ function noteItem(a, inner) {
   li.addEventListener("click", (e) => {
     if (e.target.dataset.k === "del") return deleteAnnotation(a);
     if (e.target.dataset.k === "quote") return quoteToNote(a.text, a.page, a);
-    if (!/TEXTAREA|SUMMARY|A/.test(e.target.tagName)) goToPage(a.page, a.id);
+    if (/TEXTAREA|SUMMARY|A/.test(e.target.tagName)) return;
+    const marg = li.closest(".marg");  // 頁邊的那張：原文就在旁邊，點了是展開
+    if (!marg) { if (expandNote(li, true)) goToPage(a.page, a.id); return; }
+    li.classList.toggle("open");
+    layoutMarg(marg);
   });
   return li;
 }
 
-function renderNotes() {
-  const ul = $("#notesList");
-  const q = S.filter.q;
-  const items = S.annotations.filter((a) => (a.kind === "user" || AUTO[a.kind]) && visibleOnPage(a)
-    && (!q || `${a.text} ${a.comment}`.toLowerCase().includes(q)));
-  ul.innerHTML = items.length ? "" : '<li class="muted small empty">還沒有標註。選取文字按「畫重點」（H），或按頂列的「自動畫重點」。</li>';
-  for (const a of items) {
-    const tag = AUTO[a.kind] ? `<span class="mtag ${a.kind.slice(5)}">${AUTO[a.kind]}</span>` : "";
-    const li = noteItem(a, `${tag}<div class="txt">${escapeHTML(a.text)}</div>
-      <textarea rows="1" placeholder="加備註…"${RO() ? " readonly" : ""}>${escapeHTML(a.comment || "")}</textarea>`);
-    $("textarea", li).onchange = (e) => {
-      a.comment = e.target.value;
-      api(`/api/annotations/${a.id}`, { method: "PATCH", body: { comment: a.comment } });
-    };
-    ul.appendChild(li);
-  }
-}
-
-function renderExplains() {
-  const ul = $("#explainList");
-  const items = S.annotations.filter((a) => a.kind === "explain").sort((a, b) => b.created - a.created);
-  ul.innerHTML = items.length ? "" : '<li class="muted small empty">選字後按「解釋」（E）或「問 AI」，結果會記在這裡。</li>';
-  for (const a of items) {
+/** 一則標註的卡片：標註分頁、解釋紀錄、燈下模式的頁邊都用這張。 */
+function noteCard(a) {
+  if (a.kind === "explain") {
     const turns = ((a.comment || "").match(/\n---\n/g) || []).length + 1;
-    const li = noteItem(a, `<blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
+    const li = noteItem(a, `<span class="mtag exp">解釋</span><blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
       <details><summary class="small">看解釋${turns > 1 ? `（${turns} 段對話）` : ""}</summary><div class="ans"></div></details>
       <button class="link small resume" data-k="resume">${icon("chat")}繼續對話</button>`);
     renderMD($(".ans", li), a.comment || "");
@@ -1910,29 +2157,66 @@ function renderExplains() {
       const r = li.getBoundingClientRect();
       resumeExplain(a, { left: r.left - 472, top: r.top, bottom: r.top });
     });
-    ul.appendChild(li);
+    return li;
   }
+  const tag = AUTO[a.kind] ? `<span class="mtag ${a.kind.slice(5)}">${AUTO[a.kind]}</span>` : "";
+  const li = noteItem(a, a.kind === "comment"
+    ? `<blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
+      <textarea rows="2"${RO() ? " readonly" : ""}>${escapeHTML(a.comment)}</textarea>`
+    : `${tag}<div class="txt">${escapeHTML(a.text)}</div>
+      <textarea rows="1" placeholder="加備註"${RO() ? " readonly" : ""}>${escapeHTML(a.comment || "")}</textarea>`);
+  $("textarea", li).onchange = (e) => {
+    a.comment = e.target.value;
+    api(`/api/annotations/${a.id}`, { method: "PATCH", body: { comment: a.comment } });
+    if (a.kind === "comment") drawHighlights(a.page);
+  };
+  return li;
 }
-
-function renderComments() {
-  const ul = $("#commentList");
-  const items = S.annotations.filter((a) => a.kind === "comment").sort((a, b) => b.created - a.created);
-  ul.innerHTML = items.length ? "" : '<li class="muted small empty">選取文字後按「寫註解」（C），或按右鍵 →「寫註解」。</li>';
+/** 打開一則（同時只開一則），回傳是不是打開了；toggle = 再點一次收起來 */
+function expandNote(li, toggle) {
+  const on = !(toggle && li.classList.contains("open"));
+  $$("#notesList li.open").forEach((x) => x.classList.remove("open"));
+  li.classList.toggle("open", on);
+  const d = $("details", li); if (d) d.open = on;
+  return on;
+}
+const noteAt = (a) => { const r = a.rects?.[0]; return a.page * 100 + (r ? (r[0] > .48 ? 50 : 0) + r[1] : 0); };  // 頁 → 左右欄 → 由上而下
+function renderNotes() {
+  const q = S.filter.q, box = $("#notesList"), all = S.annotations, was = $("li.open", box)?.dataset.id;
+  const items = all.filter((a) => visibleOnPage(a) && (!q || `${a.text} ${a.comment}`.toLowerCase().includes(q))).sort((a, b) => noteAt(a) - noteAt(b));
+  $("#noteCount").textContent = all.length || "";
+  box.innerHTML = items.length ? "" : all.length ? '<p class="muted small">沒有符合的標註。</p>'
+    : '<p class="muted small">在論文上選取文字，可以畫重點（H）、寫註解（C）或請 AI 解釋（E），都會依頁碼排在這裡。</p><p class="muted small">頂列的「自動畫重點」會先替你標出新穎處、方法與結果。</p>';
   for (const a of items) {
-    const li = noteItem(a, `<blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
-      <textarea rows="2"${RO() ? " readonly" : ""}>${escapeHTML(a.comment)}</textarea>`);
-    $("textarea", li).onchange = (e) => {
-      a.comment = e.target.value;
-      api(`/api/annotations/${a.id}`, { method: "PATCH", body: { comment: a.comment } });
-      drawHighlights(a.page);
-    };
-    ul.appendChild(li);
+    let g = box.lastElementChild;
+    if (g?.dataset.page !== String(a.page)) {
+      g = document.createElement("section"); g.dataset.page = a.page;
+      g.innerHTML = `<h3>第 ${a.page + 1} 頁</h3><ul class="notes"></ul>`;
+      box.append(g);
+    }
+    const li = noteCard(a);
+    li.tabIndex = 0;
+    li.onkeydown = (e) => { if (e.target === li && e.key === "Enter") li.click(); };
+    $("ul", g).append(li);
+    if (a.id === was) expandNote(li);  // 重畫清單時，打開的那則維持打開
   }
+  followNotes(false, true);
+}
+/** 標註清單跟著讀到的那一頁：小標亮起來；滑鼠在面板上或正在打字時不搶著捲 */
+let notesPage = -1;
+function followNotes(force, markOnly) {
+  if (!force && !markOnly && notesPage === S.current) return;
+  notesPage = S.current;
+  const gs = $$("#notesList > section"), cur = gs.filter((g) => +g.dataset.page <= S.current).pop();
+  gs.forEach((g) => (+g.dataset.page === S.current ? g.setAttribute("aria-current", "location") : g.removeAttribute("aria-current")));
+  if (markOnly || (!force && (panelEl.matches(":hover") || $("textarea:focus, input:focus", panelEl)))) return;
+  $("#notesList").scrollTo({ top: cur && cur !== gs[0] ? cur.offsetTop : 0, behavior: force || calmMotion.matches ? "auto" : "smooth" });
 }
 
 function renderRefs() {
   const ul = $("#refList"), q = $("#refSearch").value.trim().toLowerCase();
   const items = S.refs.filter((r) => !q || r.raw.toLowerCase().includes(q));
+  $("#refCount").textContent = S.refs.length || "";
   ul.innerHTML = items.length ? "" : '<li class="muted small empty">這份 PDF 沒有解析出參考文獻。</li>';
   for (const r of items) {
     const li = document.createElement("li");
@@ -1946,9 +2230,15 @@ function renderRefs() {
   }
 }
 $("#refSearch").oninput = renderRefs;
+$("#moreKind").onclick = (e) => {
+  const k = e.target.closest("[data-k]")?.dataset.k; if (!k) return;
+  $$("#moreKind button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+  $$("#tab-refs .feed > section").forEach((s) => { s.hidden = s.dataset.k !== k; });
+  $("#tab-refs .feed").scrollTop = 0;
+};
 
 /* ---------------- 筆記分頁（docs/notes-design.md）----------------
- * 每篇一份 Markdown。編輯器是 CodeMirror 6（即時排版，見下方 nbMountCM）；CDN 載不到就留著原生 textarea。
+ * 每篇一份 Markdown。編輯器是 CodeMirror 6（即時排版，見下方 nbMountCM）；載入失敗就留著原生 textarea。
  * 兩者都經過 nbGet / nbSet / nbSel / nbReplace，其他程式不必知道現在是哪一個。
  * 自動儲存：停手 1 秒、失焦、切走分頁時存；組字中不存。PUT 帶 base_updated，別的分頁先存過會回 409，不覆蓋。
  * 還沒存進伺服器的內容隨時備份在 localStorage（lantern.note.<pid>），存成功才清掉。 */
@@ -2100,7 +2390,7 @@ function noteConflict(server) {
 
 function setNbMode(m) {
   $$("#nbMode button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
-  $("#nbSheet").hidden = $("#nbTools").hidden = m === "preview";
+  $("#nbSheet").hidden = $("#nbFmt").hidden = $("#nbMoreFmt").hidden = m === "preview";
   $("#nbPreview").hidden = m !== "preview";
   if (m === "preview") {
     renderWiki($("#nbPreview"), nbGet() || "*（還沒寫任何東西）*");
@@ -2209,6 +2499,7 @@ function nbHeadings(md) {
 function nbStats() {
   const md = nbGet();
   $("#nbCount").textContent = `${nbWords(md).toLocaleString()} 字`;
+  $("#nbSeed").hidden = !!md.trim() || !S.annotations.length || RO();
   if (!mainEl.classList.contains("nbwide")) return;
   const hs = nbHeadings(md);
   $("#nbOutline").innerHTML = hs.length
@@ -2320,7 +2611,13 @@ for (const b of $$("#nbTools [data-cmd]")) {
   b.title = key ? `${name}（${MOD}${key}）` : name;
   b.setAttribute("aria-label", name);
 }
-$("#nbTools").onmousedown = (e) => { if (e.target.closest("[data-cmd]")) e.preventDefault(); };  // 不搶走編輯器的焦點與選取
+// 「標題」「更多」兩個選單：選了、點到外面或按 Esc 就收起來
+const nbMenus = (open) => $$("#nbTools [data-menu]").forEach((b) => { const on = b === open; $(`#${b.dataset.menu}`).hidden = !on; b.setAttribute("aria-expanded", on); });
+$("#nbTools").addEventListener("click", (e) => { const b = e.target.closest("[data-menu]"); nbMenus(b?.getAttribute("aria-expanded") === "false" ? b : null); });
+$("#nbTools").addEventListener("keydown", (e) => { const b = e.key === "Escape" && $('#nbTools [data-menu][aria-expanded="true"]'); if (b) { e.stopPropagation(); nbMenus(null); b.focus(); } });
+document.addEventListener("mousedown", (e) => { if (!e.target.closest(".nbmenu, [data-menu]")) nbMenus(null); });
+$("#nbSeed").onclick = () => $("#nbDraft").click();
+$("#nbTools").onmousedown = (e) => { if (e.target.closest("[data-cmd], [data-menu]")) e.preventDefault(); };  // 不搶走編輯器的焦點與選取
 $("#nbTools").onclick = (e) => {
   const b = e.target.closest("[data-cmd]");
   if (b && !NB.locked) NB_CMDS[b.dataset.cmd][1]();
@@ -2331,20 +2628,11 @@ nbText.addEventListener("keydown", (e) => {  // 純文字備援也有快捷鍵
 });
 
 /* ---- CodeMirror 6：即時排版的 Markdown 編輯器 ----
- * 從 esm.sh 動態載入，版本全部釘死。每個套件只帶「它自己依賴的」?deps=，產生的網址才會和套件之間互相 import 的網址一模一樣，
- * 全頁只有一份 @codemirror/state（兩份會直接報錯）。載不到就留在 textarea，筆記照常能寫能存。
- * shortcut: 傳遞依賴裡的 lang-html、style-mod、crelt 等是 esm.sh 依版本範圍解析，沒釘死；要完全鎖住得自己打包。 */
-const CM_URLS = (() => {
-  const St = "@codemirror/state@6.7.6", V = "@codemirror/view@6.43.15", L = "@codemirror/language@6.13.1",
-    C = "@lezer/common@1.5.5", H = "@lezer/highlight@1.2.5", A = "@codemirror/autocomplete@6.20.4";
-  return [[St], [V, St], [L, St, V, C, H], ["@codemirror/commands@6.11.1", L, St, V, C, H], [A, L, St, V, C, H],
-    ["@codemirror/lang-markdown@6.5.2", A, L, St, V, C, H, "@lezer/markdown@1.8.1"], [H, C]]
-    .map(([p, ...d]) => `https://esm.sh/${p}${d.length ? `?deps=${d.join(",")}` : ""}`);
-})();
-
+ * 打包成 vendor/codemirror.js 一個檔（scripts/vendor_frontend.py），用到新的名字時要加進那支的 ENTRY 再重跑。
+ * 打開筆記才載入；載不到就留在 textarea，筆記照常能寫能存。 */
 async function nbMountCM() {
-  const [st, vw, lang, cmd, ac, mdl, { tags: t }] = await Promise.all(CM_URLS.map((u) => import(u)));
-  const { Decoration: D, WidgetType, EditorView: EV } = vw;
+  const cm6 = await import("./vendor/codemirror.js");
+  const { Decoration: D, WidgetType, EditorView: EV, tags: t } = cm6;
 
   class MathW extends WidgetType {
     constructor(tex, block) { super(); this.tex = tex; this.block = block; }
@@ -2374,7 +2662,7 @@ async function nbMountCM() {
     const doc = state.doc, sel = state.selection.ranges, out = [], code = [], marks = [], taken = [];
     const near = (f, to) => state.field(focused) && sel.some((r) => r.from <= to && r.to >= f);  // 沒在編輯就全部排好
     const lineCls = (f, to, cls) => { for (let p = f; p <= to;) { const l = doc.lineAt(p); out.push(D.line({ class: cls }).range(l.from)); p = l.to + 1; } };
-    lang.syntaxTree(state).iterate({ enter(n) {
+    cm6.syntaxTree(state).iterate({ enter(n) {
       const h = /^ATXHeading(\d)$/.exec(n.name);
       if (h) lineCls(n.from, n.from, `cm-h cm-h${h[1]}`);
       else if (n.name === "Blockquote") lineCls(n.from, n.to, "cm-bq");
@@ -2399,15 +2687,15 @@ async function nbMountCM() {
     for (const [f, to] of marks) if (!taken.some(([a, b]) => f < b && to > a)) out.push(D.replace({}).range(f, to));
     return D.set(out, true);
   }
-  const focusFx = st.StateEffect.define();
-  const focused = st.StateField.define({ create: () => false, update: (v, tr) => tr.effects.reduce((a, e) => (e.is(focusFx) ? e.value : a), v) });
+  const focusFx = cm6.StateEffect.define();
+  const focused = cm6.StateField.define({ create: () => false, update: (v, tr) => tr.effects.reduce((a, e) => (e.is(focusFx) ? e.value : a), v) });
   // shortcut: 每次打字或移動游標都重算整份筆記，上萬行才會覺得慢；到時改成只算畫面上看得到的範圍。
-  const live = st.StateField.define({
+  const live = cm6.StateField.define({
     create: build,
-    update: (d, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx)) || lang.syntaxTree(tr.state) !== lang.syntaxTree(tr.startState) ? build(tr.state) : d),
+    update: (d, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(focusFx)) || cm6.syntaxTree(tr.state) !== cm6.syntaxTree(tr.startState) ? build(tr.state) : d),
     provide: (f) => EV.decorations.from(f),
   });
-  const look = lang.HighlightStyle.define([
+  const look = cm6.HighlightStyle.define([
     { tag: t.heading, fontFamily: "var(--font-head)", fontWeight: "600" },
     { tag: t.strong, fontWeight: "700" }, { tag: t.emphasis, fontStyle: "italic" }, { tag: t.strikethrough, textDecoration: "line-through" },
     { tag: t.monospace, fontFamily: "ui-monospace, Consolas, monospace", fontSize: ".88em" },
@@ -2422,18 +2710,18 @@ async function nbMountCM() {
       label: `/${k}`, detail: key ? `${name}（${MOD}${key}）` : name,
       apply: (view, _c, from, to) => { view.dispatch({ changes: { from, to } }); run(); } })) };
   };
-  const roC = new st.Compartment();
+  const roC = new cm6.Compartment();
   const doc = nbText.value, had = document.activeElement === nbText;
-  const view = new EV({ parent: $("#nbEditor"), state: st.EditorState.create({
+  const view = new EV({ parent: $("#nbEditor"), state: cm6.EditorState.create({
     doc, selection: { anchor: Math.min(nbText.selectionStart, doc.length), head: Math.min(nbText.selectionEnd, doc.length) },
     extensions: [
-      cmd.history(), EV.lineWrapping, vw.placeholder(nbText.placeholder),
-      mdl.markdown({ base: mdl.markdownLanguage, completeHTMLTags: false }),  // GFM；Enter 會接續清單與引用
-      lang.syntaxHighlighting(look), focused, live, EV.focusChangeEffect.of((_s, on) => focusFx.of(on)),
-      ac.autocompletion({ override: [slash], icons: false }),
-      vw.keymap.of([...Object.entries(NB_KEYS).map(([k, c]) => ({ key: `Mod-${k}`, run: () => (NB.locked || NB_CMDS[c][1](), true) })),
-        ...cmd.defaultKeymap, ...cmd.historyKeymap]),
-      roC.of(st.EditorState.readOnly.of(NB.locked)),
+      cm6.history(), EV.lineWrapping, cm6.placeholder(nbText.placeholder),
+      cm6.markdown({ base: cm6.markdownLanguage, completeHTMLTags: false }),  // GFM；Enter 會接續清單與引用
+      cm6.syntaxHighlighting(look), focused, live, EV.focusChangeEffect.of((_s, on) => focusFx.of(on)),
+      cm6.autocompletion({ override: [slash], icons: false }),
+      cm6.keymap.of([...Object.entries(NB_KEYS).map(([k, c]) => ({ key: `Mod-${k}`, run: () => (NB.locked || NB_CMDS[c][1](), true) })),
+        ...cm6.defaultKeymap, ...cm6.historyKeymap]),
+      roC.of(cm6.EditorState.readOnly.of(NB.locked)),
       EV.contentAttributes.of({ "aria-label": nbText.getAttribute("aria-label"), spellcheck: "false" }),
       EV.updateListener.of((u) => {
         if (u.docChanged) noteChanged();
@@ -2445,7 +2733,7 @@ async function nbMountCM() {
         compositionend: () => { NB.composing = false; noteChanged(); },
       }),
     ] }) });
-  cmx = { addToHistory: st.Transaction.addToHistory, lock: (on) => roC.reconfigure(st.EditorState.readOnly.of(on)),
+  cmx = { addToHistory: cm6.Transaction.addToHistory, lock: (on) => roC.reconfigure(cm6.EditorState.readOnly.of(on)),
           scrollTo: (pos) => EV.scrollIntoView(pos, { y: "start", yMargin: 24 }) };
   cm = view;
   nbText.hidden = true;
@@ -2454,35 +2742,52 @@ async function nbMountCM() {
 }
 nbMountCM().catch((e) => { console.warn("筆記編輯器載入失敗，改用純文字", e); $("#nbPlain").hidden = false; });
 
+if (["notes", "notebook", "refs"].includes(store.get("lantern.tab", ""))) selectTab(store.get("lantern.tab", ""));
+
 /* ---------------- 摘要 ---------------- */
+/** 摘要小卡平常只露「一句話總結」那一節（沒有那一節就露開頭幾行），對話才不會被擠到下面；完整內容按了才展開 */
+function showGist(open) {
+  const out = $("#summaryOut"), has = !!out.textContent.trim(), box = $("#gist");
+  const h = $$("h1, h2, h3", out).find((x) => /一句話|TL;?DR/i.test(x.textContent));
+  for (let n = h?.nextElementSibling; n && !/^(H[1-3]|HR)$/.test(n.tagName); n = n.nextElementSibling) n.classList.add("lead");
+  box.classList.toggle("has", has); box.classList.toggle("open", open); box.classList.toggle("nolead", !$(".lead", out));
+  $("#btnSummary").hidden = $("#gistNone").hidden = has;
+  $("#gistMore").hidden = !has; $("#btnSummaryRe").hidden = !has || !open;
+  $("#gistMore").textContent = open ? "收起" : "看完整摘要";
+  $("#gistMore").setAttribute("aria-expanded", open);
+}
+$("#gistMore").onclick = () => { showGist(!$("#gist").classList.contains("open")); $("#tab-read .feed").scrollTop = 0; };
 async function runSummary(refresh) {
-  const btn = $("#btnSummary");
+  const btn = $(refresh ? "#btnSummaryRe" : "#btnSummary"), label = btn.textContent;
   if (!S.paper || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = "產生中…";
+  $("#gist").classList.add("has", "open");
   const stop = pushLater((w) => btn.parentElement.prepend(w));
-  await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, "GET");
+  const ok = await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, "GET");
   stop();
   btn.disabled = false;
-  btn.textContent = "產生摘要";
+  btn.textContent = label;
+  showGist(true);
+  if (ok === null) { $("#btnSummary").hidden = false; $("#gistMore").hidden = $("#btnSummaryRe").hidden = true; }  // 失敗：留著錯誤訊息，可以再試一次
 }
 $("#btnSummary").onclick = () => runSummary(false);
 $("#btnSummaryRe").onclick = () => runSummary(true);
 
-/* Wiki 分頁：這篇的論文頁（slug = paper-<id>）置頂，其他提到這篇的頁面收成「還有 N 頁提到這篇」 */
+/* 延伸分頁的 Wiki：這篇的論文頁（slug = paper-<id>）置頂，下面是其他提到這篇的頁面 */
 async function loadPaperWiki(pid) {
   const box = $("#paperWiki");
   box.innerHTML = '<p class="muted small">讀取中…</p>';
   const links = await api(`/api/papers/${pid}/wiki`).catch(() => []);
   if (S.paper?.id !== pid) return;
+  $("#wikiCount").textContent = links.length || "";
   const item = (l) => `<li><button class="wbitem" data-ws="${escapeHTML(l.workspace_id)}" data-slug="${escapeHTML(l.slug)}">
     ${escapeHTML(l.title)}<span class="small muted">${escapeHTML(l.workspace_name)}</span></button></li>`;
   const own = links.filter((l) => l.slug === `paper-${pid}`), rest = links.filter((l) => l.slug !== `paper-${pid}`);
   box.innerHTML = !links.length
     ? '<p class="muted">這篇還沒整理進任何研究主題的 Wiki。到研究主題的 Wiki 分頁按「更新 Wiki」，它的論文頁就會出現在這裡。</p>'
     : `${own.length ? `<section class="psec"><h3>這篇的論文頁</h3><ul class="wblist">${own.map(item).join("")}</ul></section>` : ""}
-      ${rest.length ? `<details class="psec wmore"${own.length ? "" : " open"}><summary>還有 ${rest.length} 頁提到這篇</summary>
-        <ul class="wblist">${rest.map(item).join("")}</ul></details>` : ""}`;
+      ${rest.length ? `<section class="psec"><h3>提到這篇的頁面</h3><ul class="wblist">${rest.map(item).join("")}</ul></section>` : ""}`;
 }
 $("#paperWiki").onclick = async (e) => {
   const b = e.target.closest("button[data-ws]");
@@ -2520,6 +2825,27 @@ async function loadRelated(url) {
 $("#btnRelated").onclick = () => S.paper && loadRelated(`/api/papers/${S.paper.id}/related`);
 $("#btnRecLib").onclick = () => loadRelated("/api/recommendations");
 
+/** 點引用：除了跳頁，還亮出那句話根據的段落，幾秒後淡掉。 */
+let sourceSeq = 0, sourceMarks = [];
+async function showSource(a) {
+  const page = +a.dataset.page - 1, pid = S.paper?.id, seq = ++sourceSeq, box = a.closest("li, p, td") || a.parentElement;
+  const r = document.createRange(); r.setStart(box, 0); r.setEndBefore(a);
+  const text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？\n]/).filter((t) => t.trim()).pop()?.trim();
+  if (!pid || !text) return;
+  const { rects } = await api(`/api/papers/${pid}/locate`, { method: "POST", body: { page, text: text.slice(-1500) } }).catch(() => ({ rects: [] }));
+  const host = $(`.page[data-page="${page}"]`);
+  if (seq !== sourceSeq || S.paper?.id !== pid || !host) return;
+  for (const x of sourceMarks) x.replaceWith();  // 上一次亮的先收掉
+  sourceMarks = rects.map(([x0, y0, x1, y1]) => {
+    const d = document.createElement("div"); d.className = "found";
+    d.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
+    d.onanimationend = () => d.replaceWith();
+    host.appendChild(d);
+    return d;
+  });
+  sourceMarks[0]?.scrollIntoView({ block: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
+}
+
 /* ---------------- 問這篇論文（「讀懂」分頁底部的聊天） ---------------- */
 async function loadChat() {
   if (!S.paper) { $("#chatOut").innerHTML = '<p class="muted">先開啟一篇論文。</p>'; return; }
@@ -2527,7 +2853,8 @@ async function loadChat() {
   out.innerHTML = "";
   const msgs = await api(`/api/papers/${pid}/chat`).catch(() => []);
   if (S.paper?.id !== pid) return;  // 等的時候換了論文
-  for (const m of msgs) addMsg(m.role, m.content, false);
+  for (const m of msgs) addReceipt(addMsg(m.role, m.content, false), m);
+  $("#tab-read").classList.toggle("quiet", !msgs.length);  // 還沒有對話：小標與「清除對話」不出現
   if (!msgs.length) {
     out.innerHTML = '<div class="suggest"><p class="muted small">可以這樣問：</p></div>';
     const qs = await api(`/api/papers/${pid}/suggestions`).catch(() => []);
@@ -2552,6 +2879,22 @@ function addMsg(role, text, scroll = true) {
   if (scroll) d.scrollIntoView({ block: "end" });
   return d;
 }
+/** 回答下面說明這次讀了哪裡；數字對不上的引用標成「待查」。 */
+function addReceipt(d, m) {
+  if (!m?.read) return;
+  const { whole, parts, pages } = m.read, prefs = $$("a.pref", d);
+  for (const x of m.doubt) {
+    const a = prefs[x.i]; if (!a) continue;
+    a.classList.add("doubt");
+    a.title = `待查：第 ${a.textContent.slice(2)} 頁的文字裡找不到 ${x.nums.join("、")}${x.on.length ? `，第 ${x.on.join("、")} 頁有` : "，整篇的文字都沒有，可能來自圖表"}`;
+  }
+  if (!whole && !parts.length) return;  // 舊的對話沒有記錄
+  const p = document.createElement("details"); p.className = "mread";
+  p.innerHTML = whole ? `<summary>讀了整篇，${pages} 頁</summary>`
+    : `<summary>讀了 ${parts.length} 處，全文 ${pages} 頁</summary><ul>${parts.map((t) => `<li>${escapeHTML(t)}</li>`).join("")}</ul>`;
+  if (whole) p.classList.add("flat");
+  d.appendChild(p);
+}
 function addCopy(d, text) {
   const b = document.createElement("button");
   b.className = "icon mcopy";
@@ -2565,10 +2908,12 @@ async function sendChat(q) {
   if (!q || !S.paper || S.chatBusy) return;
   S.chatBusy = true;
   $(".suggest", $("#chatOut"))?.remove();
+  $("#tab-read").classList.remove("quiet");
   addMsg("user", q);
   const d = addMsg("assistant", "");
-  const full = await streamInto(d, `/api/papers/${S.paper.id}/chat`, { question: q, page: S.current }, "POST", 32);
-  if (full) addCopy(d, full);
+  let meta;
+  const full = await streamInto(d, `/api/papers/${S.paper.id}/chat`, { question: q, page: S.current }, "POST", 32, (m) => { meta = m; });
+  if (full) { addCopy(d, full); addReceipt(d, meta); }
   d.scrollIntoView({ block: "end" });
   S.chatBusy = false;
 }
@@ -2712,10 +3057,9 @@ function syncLlmHints() {
   $("#btnLogout").hidden = localMode;
   $("#btnReport").hidden = localMode;
   $("#setPwSec").hidden = meLlm?.auth_mode !== "password";
-  // 個人版：模型設定、全站用量、故障與診斷都只在管理後台一處
+  // 個人版：模型設定只在後台一處
   $("#setLlmBox").hidden = localMode;
   $("#setLlmLocal").hidden = !localMode;
-  if (localMode) $("#btnUsage").hidden = $("#btnAdmin").hidden = true;
 }
 async function refreshMeLlm() {
   meLlm = await api("/api/me/llm").catch(() => null);
@@ -2725,8 +3069,8 @@ async function refreshMeLlm() {
 
 async function enter(user) {
   $("#userName").textContent = user.name;
+  $("#userInit").textContent = [...user.name][0];
   $("#btnConsole").hidden = !user.admin;
-  $("#btnUsage").hidden = $("#btnAdmin").hidden = !user.admin;
   await refreshMeLlm();
   const [id, p, aid] = location.hash.slice(1).split("/");
   if (id) openAt(id, +(p || "").slice(1), aid).catch(showHome); else showHome();
@@ -2753,15 +3097,27 @@ function ago(t) {
     if (s >= n) return RTF.format(-Math.floor(s / n), u);
   return "剛剛";
 }
-/** 首頁方塊：上半部疊著最新 3 篇的首頁縮圖（像桌上一疊紙），下面是名稱、篇數與更新時間、常見標籤。
- *  w = {id, name, count, recent, updated, tags}；沒有論文時疊紙的位置換成休息的薛西弗斯。 */
-function tile(w, cls = "") {
+/** 顯示方式的切換鈕：選了就換 target 的 data-mode（樣式全在 style.css），記在這台瀏覽器。 */
+function viewSwitch(seg, target, key, def) {
+  const set = (m) => {
+    target.dataset.mode = m;
+    $$("button", seg).forEach((b) => { b.classList.toggle("on", b.dataset.m === m); b.setAttribute("aria-pressed", b.dataset.m === m); });
+  };
+  seg.onclick = (e) => { const m = e.target.closest("button")?.dataset.m; if (m) { set(m); store.set(key, m); } };
+  const saved = store.get(key, def);
+  set($(`button[data-m="${saved}"]`, seg) ? saved : def);
+}
+viewSwitch($("#homeMode"), $("#homeView"), "lantern.homeMode", "lit");
+viewSwitch($("#wsMode"), $("#wsPapers"), "lantern.wsMode", "list");
+const thumbURL = (pid, big) => `/api/papers/${encodeURIComponent(pid)}/thumb.png${big ? "?big=1" : ""}`;
+/** 首頁的紙堆：最上面是最新 3 篇的首頁，下面露出的紙邊跟篇數一樣多（--n，最多 12），所以論文多的主題看起來就比較厚。
+ *  w = {id, name, count, recent, updated, tags}；沒有論文時是一張空白的紙框。 */
+function tile(w) {
   const sheets = (w.recent || []).slice(0, 3).reverse().map((pid, i, a) =>
-    `<img class="sheet s${a.length - 1 - i}" src="/api/papers/${encodeURIComponent(pid)}/thumb.png" alt="" loading="lazy">`).join("");
+    `<img class="sheet s${a.length - 1 - i}" src="${thumbURL(pid)}" alt="" loading="lazy">`).join("");
   const meta = w.count ? `${w.count} 篇${w.updated ? `，${ago(w.updated)}更新` : ""}` : "還沒有論文";
-  return `<button class="card ${cls}${w.count ? "" : " bare"}" data-id="${escapeHTML(w.id)}">
-  <span class="cstack" aria-hidden="true">${w.count ? sheets : sisyphus("rest", 96)}</span>
-  ${cls === "all" ? '<svg class="clamp" aria-hidden="true"><use href="#i-lantern"/></svg>' : ""}
+  return `<button class="pile" data-id="${escapeHTML(w.id)}">
+  <span class="cstack${w.count ? "" : " bare"}" style="--n:${Math.min(w.count || 0, 12)}" aria-hidden="true">${sheets}</span>
   <span class="cname">${escapeHTML(w.name)}</span><span class="ccount">${meta}</span>
   ${w.tags?.length ? `<span class="ctags">${w.tags.map((t) => `#${escapeHTML(t)}`).join(" ")}</span>` : ""}</button>`;
 }
@@ -2772,25 +3128,35 @@ function allTile() {
   return { id: "", name: "全部論文", count: library.length, recent: by.slice(0, 3).map((p) => p.id),
            updated: by[0]?.created, tags: Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 2) };
 }
+/** 燈下的那一頁：最近加入的論文；論文庫是空的就換成休息的薛西弗斯。 */
+function renderLit() {
+  const p = library.reduce((m, x) => (!m || x.created > m.created ? x : m), null);
+  $("#homeLit").innerHTML = `<div class="hcone" aria-hidden="true"></div><div class="lhang" aria-hidden="true"><div class="lchain"></div><span class="lamp3 pendant"><i class="b"></i><i class="f"></i><i class="l"></i></span></div>` + (p
+    ? `<div class="hpaper" aria-hidden="true"><img src="${thumbURL(p.id, true)}" alt=""></div>
+      <div class="hcap"><span class="small muted">最近加入</span><h3>${escapeHTML(p.title || p.filename)}</h3>
+        ${p.byline ? `<p class="small muted">${escapeHTML(p.byline)}</p>` : ""}<button class="primary" data-id="${escapeHTML(p.id)}">開始讀</button></div>`
+    : `<div class="hcap bare">${sisyphus("rest", 240)}<h3>桌上還沒有論文</h3><p class="small muted">打開「全部論文」，上傳 PDF 或匯入 arXiv</p></div>`);
+}
 
 async function showHome() {
   setView("home");
   history.replaceState(null, "", location.pathname);
   [workspaces] = await Promise.all([api("/api/workspaces"), loadLibrary()]);
-  $("#wsGrid").innerHTML = tile(allTile(), "all")
-    + workspaces.map((w) => tile(w)).join("")
-    + '<button class="card new" data-new="1"><span class="plus">＋</span>新增研究主題</button>'
-    + (workspaces.length ? "" : `<p class="cards-empty">${sisyphus("rest", 240, "wm")}<span>還沒有研究主題。按「＋ 新增研究主題」把論文依主題分類；論文本身都會留在「全部論文」。</span></p>`);
+  $("#wsGrid").innerHTML = tile(allTile()) + workspaces.map((w) => tile(w)).join("");
+  renderLit();
 }
-$("#wsGrid").onclick = async (e) => {
-  const b = e.target.closest("button.card");
-  if (!b) return;
-  if (!b.dataset.new) return showWs(workspaces.find((w) => w.id === b.dataset.id) || null);
-  const name = await inlineInput(b, "新研究主題的名稱", "", "例如：RAG、待讀");
+$("#homeLit").onclick = (e) => { const b = e.target.closest("button[data-id]"); if (b) openPaper(b.dataset.id); };
+$("#wsGrid").onclick = (e) => {
+  const b = e.target.closest("button.pile");
+  if (b) showWs(workspaces.find((w) => w.id === b.dataset.id) || null);
+};
+$("#wsNew").onclick = async (e) => {
+  const name = await inlineInput(e.currentTarget, "新研究主題的名稱", "", "例如：RAG、待讀");
   if (name) showWs(await api("/api/workspaces", { method: "POST", body: { name } }));
 };
 
 async function showWs(ws = curWs) {
+  $("#wsMore").open = false;
   if (ws?.id !== curWs?.id) { wsTab = "papers"; wikiSlug = null; $("#wikiProg").textContent = ""; $("#wikiBar").hidden = true; }
   curWs = ws;
   setView("ws");
@@ -2832,19 +3198,19 @@ $("#wsSort").onchange = (e) => { wsSort = e.target.value; store.set("lantern.wsS
 function paintWsCards(focusId, sel) {
   const del = curWs ? "移出這個研究主題（論文本身保留）" : "刪除這篇論文";
   const html = [...wsPaperList].sort(SORTS[wsSort]).map((p) => `<div class="card${p.starred ? " starred" : ""}${p.translating || p.fetching_bib ? " busy" : ""}" data-id="${escapeHTML(p.id)}">
-      <img class="cthumb" src="/api/papers/${encodeURIComponent(p.id)}/thumb.png" alt="" loading="lazy">
+      <img class="cthumb" src="${thumbURL(p.id)}" alt="" loading="lazy">
       <div class="cbody">
       <button class="copen">${escapeHTML(p.title || p.filename)}</button>
       ${p.byline ? `<span class="cby">${escapeHTML(p.byline)}</span>` : ""}
       ${p.fetching_bib || p.translating ? `<span class="cstage">${[p.fetching_bib && "取得書目中", p.translating && "翻譯中"].filter(Boolean).join("、")}</span>` : ""}
       ${p.tags.length ? `<div class="ptags">${p.tags.map((t) => `#${escapeHTML(t)}`).join(" ")}</div>` : ""}
-      ${p.note ? `<p class="cnote">${escapeHTML(p.note)}</p>` : ""}
-      <div class="cfoot"><span class="ccount">${fmtDate(p.created)}</span><span class="cacts">
-        <button class="cact cstar" aria-pressed="${!!p.starred}" aria-label="星號" title="${p.starred ? "取消星號" : "加星號"}">${p.starred ? "★" : "☆"}</button>
-        <button class="cact cnote-btn" aria-expanded="false" title="${p.note ? "編輯備註" : "寫備註"}"><svg aria-hidden="true"><use href="#i-pen-16"/></svg>備註</button>
-        <button class="cact ccite" aria-haspopup="dialog" title="複製引用格式"><svg aria-hidden="true"><use href="#i-quote-16"/></svg>引用</button>
-      </span></div></div>${trRing(p)}
-      <button class="cdel" title="${del}" aria-label="${del}"><svg aria-hidden="true"><use href="#i-close-16"/></svg></button></div>`);
+      ${p.note ? `<p class="cnote">${escapeHTML(p.note)}</p>` : ""}</div>
+      <span class="cring">${trRing(p)}</span><span class="ccount" title="${fmtDate(p.created)} 加入">${new Date(p.created * 1000).toLocaleDateString("zh-TW")}</span>
+      <span class="cacts">
+        <button class="cact cnote-btn" aria-expanded="false" title="${p.note ? "編輯備註" : "寫備註"}"><svg aria-hidden="true"><use href="#i-pen"/></svg>備註</button>
+        <button class="cact ccite" aria-haspopup="dialog" title="複製引用格式"><svg aria-hidden="true"><use href="#i-quote"/></svg>引用</button>
+        <button class="cact cstar" aria-pressed="${!!p.starred}" aria-label="星號" title="${p.starred ? "取消星號" : "加星號"}"><svg aria-hidden="true"><use href="#i-star"/></svg></button>
+        <button class="cact cdel" title="${del}" aria-label="${del}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></span></div>`);
   const box = $("#wsPapers");
   if (!html.length) box.innerHTML = `<p class="cards-empty">${sisyphus("rest", 240, "wm")}<span>${curWs ? "這個研究主題還沒有論文：上傳 PDF、匯入 arXiv，或加入既有論文。" : "還沒有論文：上傳 PDF 或匯入 arXiv 開始。"}</span></p>`;
   else patchCards(box, html);
@@ -2880,7 +3246,7 @@ function openNote(card, p) {
   ta.placeholder = "寫下這篇的重點或待辦…";
   ta.setAttribute("aria-label", `《${p.title || p.filename}》的備註（Ctrl+Enter 儲存，Esc 取消）`);
   const old = card.querySelector(".cnote");
-  old ? old.replaceWith(ta) : card.querySelector(".cfoot").before(ta);
+  old ? old.replaceWith(ta) : card.querySelector(".cbody").append(ta);
   card.querySelector(".cnote-btn").setAttribute("aria-expanded", "true");
   ta.focus();
   let done = false;
@@ -2968,7 +3334,7 @@ let wsTab = "papers", wsPaperList = [], wikiSlug = null, wikiBusy = false;
 function setWsTab(t) {
   wsTab = t;
   $$("#wsTabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === t));
-  $("#wsPapers").hidden = $("#wsSort").hidden = t !== "papers";
+  $("#wsPapers").hidden = $("#wsSort").hidden = $("#wsMode").hidden = t !== "papers";
   $("#wsWiki").hidden = t !== "wiki";
   $("#wsAsk").hidden = t !== "ask";
   if (t === "ask") loadAsk();
@@ -3117,7 +3483,7 @@ function addAsk(role, text, q, id) {
     item.className = "qitem";
     item.open = true;
     if (id) item.dataset.id = id;
-    item.innerHTML = '<summary class="qa user"><span class="qtext"></span><button class="qdel" type="button" aria-label="刪除這一題">×</button></summary>';
+    item.innerHTML = '<summary class="qa user"><span class="qtext"></span><button class="qdel" type="button" aria-label="刪除這一題"><svg aria-hidden="true"><use href="#i-close"/></svg></button></summary>';
     $(".qtext", item).textContent = text;
     $("#askOut").appendChild(item);
     return item.firstChild;
@@ -3325,6 +3691,10 @@ function armDelete(b) {
   }, 3000);
   return false;
 }
+// 收合選單（帳號、研究主題的其他動作）：點外面或按 Esc 收起；改名、刪除要在選單裡接著操作，所以點選單內不自動收
+addEventListener("pointerdown", (e) => $$("details.mnu[open]").forEach((d) => d.contains(e.target) || (d.open = false)));
+addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.mnu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); }); });
+$("#userBox .menu").onclick = () => { $("#userBox").open = false; };
 const showSettings = (s) => { $("#setAutoTranslate").checked = s.auto_translate; $("#setAutoWiki").checked = !!s.auto_wiki; };
 // 主題：自動（跟系統）→ 淺色 → 深色；<head> 裡的小段程式在畫面出來前就套用
 const THEMES = { auto: "自動（跟隨系統）", light: "淺色", dark: "深色" };
@@ -3344,7 +3714,7 @@ $("#btnTheme").onclick = () => {
   setTheme(keys[(keys.indexOf(cur) + 1) % keys.length]);
 };
 $("#btnSettings").onclick = openSettings;
-$$(".open-llm-set").forEach((b) => (b.onclick = () => (meLlm?.auth_mode === "local" ? showConsole("config") : openSettings())));
+$$(".open-llm-set").forEach((b) => (b.onclick = () => (meLlm?.auth_mode === "local" ? (location.href = "/console/#models") : openSettings())));
 
 function fillPresets(sel, presets, current) {
   sel.innerHTML = '<option value="">（沿用 / 自訂）</option>' +
@@ -3556,7 +3926,7 @@ async function drawUsageChart(el, r, days) {
     format: (v) => `${num(v)} tokens`, tickFormat: compact,
   });
 }
-async function renderUsage(el, r, days, isPersonal = false) {
+async function renderUsage(el, r, days) {
   const t = r.total;
   if (!t.calls) { el.innerHTML = `<p class="muted">這段期間還沒有模型呼叫紀錄。</p>`; return; }
   const chartDays = Math.max(+days, 2);
@@ -3570,74 +3940,20 @@ async function renderUsage(el, r, days, isPersonal = false) {
       usageBreakdown("依模型", r.by_model, (x) => x.model, t.tokens)}</div>` +
     usageTable("依功能", r.by_task, (x) => TASK_NAMES[x.task] || x.task) +
     usageTable("依模型", r.by_model, (x) => x.model) +
-    (r.by_user?.length > 1 ? usageTable("依使用者", r.by_user, (x) => x.who) : "") +
     usageTable("最常用的論文", r.top_papers, (x) => x.title || "（已刪除）") +
-    `<p class="muted small">日期依這台伺服器的時區；${isPersonal ? "只算你自己的呼叫。" : "全站所有使用者合計。"}</p>`;
+    `<p class="muted small">日期依這台伺服器的時區；只算你自己的呼叫。</p>`;
   muiTables(el);
   await drawUsageChart(el.querySelector(".usage-chart"), r, chartDays);
 }
-let usageMode = "admin";
 async function showUsage() {
   const days = $("#usageDays").value;
-  $("#usageExport").hidden = usageMode === "me";
-  $("#usageHead").textContent = usageMode === "me" ? "我的 API 用量" : "全站 API 用量";
-  const r = await api(usageMode === "me" ? `/api/me/usage?days=${days}` : `/api/console/usage?days=${days}`);
-  await renderUsage($("#usageBody"), r, days, usageMode === "me");
+  await renderUsage($("#usageBody"), await api(`/api/me/usage?days=${days}`), days);
 }
-$("#btnMyUsage").onclick = async () => { usageMode = "me"; $("#setDlg").close(); $("#usageDlg").showModal(); await showUsage(); };
-$("#btnUsage").onclick = async () => { usageMode = "admin"; $("#setDlg").close(); $("#usageDlg").showModal(); await showUsage(); };
+$("#btnMyUsage").onclick = async () => { $("#setDlg").close(); $("#usageDlg").showModal(); await showUsage(); };
 $("#usageDays").onchange = showUsage;
-$("#usageExport").onclick = async () => {
-  const days = $("#usageDays").value, r = await fetch(`/api/console/usage/export?days=${days}`);
-  if (!r.ok) return toast(`<span class="err">匯出失敗：${r.status === 401 ? "登入已失效" : r.status === 403 ? "沒有管理者權限" : r.statusText}</span>`);
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await r.blob()), download: `lantern-usage-${days}d.csv` });
-  a.click(); URL.revokeObjectURL(a.href);
-};
 $("#usageClose").onclick = () => $("#usageDlg").close();
 
-/* ---------------- 管理後台 Console (#consoleView) ---------------- */
-let conTab = "config", conData = null, conPid = null;
-$("#btnConsole").onclick = () => showConsole("config");
-$("#setGoConsole").onclick = () => { $("#setDlg").close(); showConsole("config"); };
-$("#conBack").onclick = showHome;
-$$("#conTabs button").forEach((b) => (b.onclick = () => showConsole(b.dataset.tab)));
-
-async function showConsole(tab = conTab) {
-  const local = meLlm?.auth_mode === "local";
-  $("#conTabUsersBtn").hidden = local;
-  if (local && tab === "users") tab = "config";
-  conTab = tab;
-  setView("console");
-  $$("#conTabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
-  $("#conTabConfig").hidden = tab !== "config";
-  $("#conTabUsers").hidden = tab !== "users";
-  $("#conTabUsage").hidden = tab !== "usage";
-  $("#conTabEvents").hidden = tab !== "events";
-  await loadConsoleOverview();
-  if (tab === "config") await loadConsoleConfig();
-  else if (tab === "users") await loadConsoleUsers();
-  else if (tab === "usage") await loadConsoleUsage();
-  else if (tab === "events") await loadConsoleEvents();
-}
-
-async function loadConsoleOverview() {
-  try {
-    const ov = await api("/api/console/overview");
-    $("#conSub").textContent = `版本 v${ov.version}　登入模式：${ov.auth_mode}`;
-    $("#conOverview").innerHTML = [
-      ov.auth_mode !== "local" && ["使用者", ov.users_count],
-      ["論文", ov.papers_count],
-      ["近 30 天呼叫", ov.calls_30d],
-      ["近 30 天 Tokens", compact(ov.tokens_30d)],
-      ["近 7 天事件", ov.events_7d],
-    ].filter(Boolean).map(([k, v]) => `<div class="stat"><p class="stat-label">${escapeHTML(k)}</p>
-      <div class="stat-row"><p class="stat-value">${escapeHTML(String(v))}</p></div></div>`).join("");
-  } catch (e) {
-    $("#conOverview").innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`;
-  }
-}
-
-/** 後台裡由共用 renderer 產生的表格套上 Master UI 的 table contract。 */
+/** 共用 renderer 產生的表格套上 Master UI 的 table contract。 */
 function muiTables(root) {
   root.querySelectorAll("table").forEach((t) => {
     t.classList.add("table", "table-compact");
@@ -3646,342 +3962,6 @@ function muiTables(root) {
     t.querySelectorAll("td").forEach((c) => c.classList.add("table-cell"));
   });
 }
-
-function paintConsoleConfig(d) {
-  conData = d;
-  const c = d.config || {}, eff = d.effective || {}, pol = d.policies || {}, env = d.env_defaults || {};
-  $("#conCfgAlert").hidden = !!eff.llm_configured;
-  $$("#conTabConfig .con-team").forEach((el) => (el.hidden = d.auth_mode === "local"));
-  $("#conMaxTokens").value = c.max_tokens || env.max_tokens || 8192;
-  fillPresets($("#conPreset"), d.presets, c.preset);
-  $("#conProvider").value = c.provider || eff.provider || "openai";
-  $("#conBaseUrl").value = c.base_url || "";
-  $("#conApiKey").value = "";
-  $("#conApiKey").dataset.cleared = "";
-  const hasMain = c.has_api_key || c.has_anthropic_api_key;
-  $("#conApiKey").placeholder = hasMain ? `已設定（${c.anthropic_api_key || c.api_key}），留空保留舊金鑰` : "輸入 API Key";
-  $("#conModel").value = c.model || "";
-  $("#conFastModel").value = c.fast_model || "";
-  $("#conLang").value = c.target_lang || eff.target_lang || "";
-  $("#conCtxTokens").value = c.context_tokens || eff.context_tokens || 65536;
-  $("#conConcurrency").value = c.concurrency || 4;
-  $("#conReasoning").value = c.reasoning || eff.reasoning || "auto";
-  if (!$("#conReasoning").value) $("#conReasoning").value = "auto";  // 環境變數給了 xhigh / max 這類選單沒有的值
-  $("#conVlmModel").value = c.vlm_model || "";
-  $("#conVlmBase").value = c.vlm_base_url || "";
-  $("#conVlmKey").value = "";
-  $("#conVlmKey").placeholder = c.has_vlm_api_key ? `已設定（${c.vlm_api_key}）` : "留空沿用主金鑰";
-  $("#conOcrEnabled").checked = c.ocr_enabled !== false;
-  $("#conOcrModel").value = c.ocr_model || "";
-  $("#conOcrBase").value = c.ocr_base_url || "";
-  $("#conEmbedModel").value = c.embed_model || "";
-  $("#conEmbedBase").value = c.embed_base_url || "";
-  $("#conEmbedKey").value = "";
-  $("#conEmbedKey").placeholder = c.has_embed_api_key ? `已設定（${c.embed_api_key}）` : "留空沿用主金鑰";
-  $("#conRerankModel").value = c.rerank_model || "";
-  $("#conRerankBase").value = c.rerank_base_url || "";
-  $("#conAlignUrl").value = c.align_embed_url || "";
-  $("#conAlignModel").value = c.align_embed_model || "";
-  $("#conS2Lookup").checked = pol.s2_lookup !== false;
-  $("#conS2Key").value = "";
-  $("#conS2Key").placeholder = c.has_s2_api_key ? `已設定（${c.s2_api_key}）` : "選填";
-  $("#conAllowUserKeys").checked = !!pol.allow_user_keys;
-  $("#conAllowSignup").checked = !!pol.allow_signup;
-  $("#conAllowPrivateUrls").checked = !!pol.allow_private_urls;
-  $("#conOidcLabel").value = c.oidc_label || pol.oidc_label || "";
-  $("#conBaseUrlWrap").hidden = $("#conProvider").value === "anthropic";
-}
-
-async function loadConsoleConfig() {
-  paintConsoleConfig(await api("/api/console/config"));
-  $("#conCfgMsg").textContent = "";
-  $("#conTestOut").innerHTML = "";
-}
-$("#conPreset").onchange = () => {
-  const p = (conData?.presets || []).find((x) => x.id === $("#conPreset").value);
-  if (p) {
-    $("#conProvider").value = p.provider;
-    $("#conBaseUrl").value = p.base_url || "";
-    if (p.default_model) $("#conModel").value = p.default_model;
-    if (p.fast_model !== undefined) $("#conFastModel").value = p.fast_model || "";
-    if (p.context_tokens) $("#conCtxTokens").value = p.context_tokens;
-  }
-  $("#conBaseUrlWrap").hidden = $("#conProvider").value === "anthropic";
-};
-$("#conProvider").onchange = () => { $("#conBaseUrlWrap").hidden = $("#conProvider").value === "anthropic"; };
-$("#conApiKey").oninput = () => { $("#conApiKey").dataset.cleared = ""; };
-$("#conClearKey").onclick = () => {
-  $("#conApiKey").value = "";
-  $("#conApiKey").dataset.cleared = "1";
-  $("#conApiKey").placeholder = "已標記清除（按下儲存後生效）";
-};
-
-function collectConsoleConfigBody() {
-  const provider = $("#conProvider").value;
-  const body = {
-    preset: $("#conPreset").value,
-    provider,
-    base_url: $("#conBaseUrl").value.trim(),
-    model: $("#conModel").value.trim(),
-    fast_model: $("#conFastModel").value.trim(),
-    target_lang: $("#conLang").value.trim(),
-    context_tokens: +$("#conCtxTokens").value || 65536,
-    max_tokens: +$("#conMaxTokens").value || 8192,
-    concurrency: +$("#conConcurrency").value || 4,
-    reasoning: $("#conReasoning").value,
-    vlm_model: $("#conVlmModel").value.trim(),
-    vlm_base_url: $("#conVlmBase").value.trim(),
-    ocr_enabled: $("#conOcrEnabled").checked,
-    ocr_model: $("#conOcrModel").value.trim(),
-    ocr_base_url: $("#conOcrBase").value.trim(),
-    embed_model: $("#conEmbedModel").value.trim(),
-    embed_base_url: $("#conEmbedBase").value.trim(),
-    rerank_model: $("#conRerankModel").value.trim(),
-    rerank_base_url: $("#conRerankBase").value.trim(),
-    align_embed_url: $("#conAlignUrl").value.trim(),
-    align_embed_model: $("#conAlignModel").value.trim(),
-    s2_lookup: $("#conS2Lookup").checked,
-    allow_user_keys: $("#conAllowUserKeys").checked,
-    allow_signup: $("#conAllowSignup").checked,
-    allow_private_urls: $("#conAllowPrivateUrls").checked,
-    oidc_label: $("#conOidcLabel").value.trim(),
-  };
-  const k = $("#conApiKey").dataset.cleared === "1" ? "__CLEAR__" : $("#conApiKey").value.trim();
-  if (k) {
-    if (provider === "anthropic") body.anthropic_api_key = k;
-    else body.api_key = k;
-  }
-  if ($("#conVlmKey").value.trim()) body.vlm_api_key = $("#conVlmKey").value.trim();
-  if ($("#conEmbedKey").value.trim()) body.embed_api_key = $("#conEmbedKey").value.trim();
-  if ($("#conS2Key").value.trim()) body.s2_api_key = $("#conS2Key").value.trim();
-  return body;
-}
-
-$("#btnConSaveCfg").onclick = async () => {
-  const msg = $("#conCfgMsg");
-  msg.className = "con-msg muted";
-  msg.textContent = "儲存中…";
-  try {
-    paintConsoleConfig(await api("/api/console/config", { method: "PUT", body: collectConsoleConfigBody() }));
-    await Promise.all([loadConsoleOverview(), refreshMeLlm()]);
-    msg.className = "con-msg ok";
-    msg.textContent = "已儲存，立即生效";
-  } catch (e) {
-    msg.className = "con-msg err";
-    msg.textContent = e.message;
-  }
-};
-$("#btnConTestLlm").onclick = async () => {
-  const out = $("#conTestOut"), btn = $("#btnConTestLlm");
-  btn.disabled = true;
-  out.innerHTML = '<p class="muted">測試系統連線中…</p>';
-  try {
-    renderTestResult(out, await api("/api/console/test-llm", { method: "POST", body: collectConsoleConfigBody() }));
-    muiTables(out);
-  } catch (e) {
-    out.innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`;
-  } finally { btn.disabled = false; }
-};
-
-async function loadConsoleUsers() {
-  const rows = await api("/api/console/users");
-  $("#conUsersBody").innerHTML = `<table><thead><tr><th>帳號</th><th>名稱 / Email</th><th>角色</th><th>自訂金鑰</th><th>論文數</th><th>30天用量</th><th>狀態</th><th>操作</th></tr></thead><tbody>${rows.map((u) => `
-    <tr data-uid="${escapeHTML(u.id)}">
-      <td><code>${escapeHTML(u.id)}</code></td>
-      <td>${escapeHTML(u.name)}${u.email ? `<br><span class="muted small">${escapeHTML(u.email)}</span>` : ""}</td>
-      <td>${u.env_admin ? '<span class="badge">環境 Admin</span>' : `<select class="select select-sm u-role" aria-label="角色"><option value="user"${u.role === "user" ? " selected" : ""}>一般</option><option value="admin"${u.role === "admin" ? " selected" : ""}>管理員</option></select>`}</td>
-      <td>${u.using_custom_llm ? '<span class="badge badge-info">BYOK</span>' : '<span class="muted small">站點預設</span>'}</td>
-      <td>${u.papers_count}</td>
-      <td>${u.calls_30d} 次 / ${usd(u.cost_30d)}</td>
-      <td>${u.disabled ? '<span class="badge badge-danger badge-dot">已停用</span>' : '<span class="badge badge-success badge-dot">正常</span>'}</td>
-      <td class="con-acts">
-        <button type="button" class="btn btn-sm u-pw">重設密碼</button>
-        <button type="button" class="btn btn-sm u-dis">${u.disabled ? "啟用" : "停用"}</button>
-        <button type="button" class="btn btn-sm u-del">刪除</button>
-      </td>
-    </tr>`).join("")}</tbody></table>`;
-  muiTables($("#conUsersBody"));
-}
-$("#conNewUserForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const msg = $("#nuMsg");
-  msg.className = "con-msg muted";
-  msg.textContent = "建立中…";
-  try {
-    await api("/api/console/users", { method: "POST", body: {
-      username: $("#nuUsername").value.trim(), name: $("#nuName").value.trim(),
-      email: $("#nuEmail").value.trim(), password: $("#nuPassword").value, role: $("#nuRole").value,
-    } });
-    e.target.reset();
-    msg.className = "con-msg ok";
-    msg.textContent = "已建立";
-    await Promise.all([loadConsoleUsers(), loadConsoleOverview()]);
-  } catch (err) {
-    msg.className = "con-msg err";
-    msg.textContent = err.message;
-  }
-};
-$("#conUsersBody").addEventListener("change", async (e) => {
-  const sel = e.target.closest(".u-role");
-  if (!sel) return;
-  const uid = sel.closest("tr").dataset.uid;
-  try {
-    await api(`/api/console/users/${encodeURIComponent(uid)}`, { method: "PATCH", body: { role: sel.value } });
-    toast("<span>已更新角色</span>");
-  } catch (err) {
-    toast(`<span class="err">${escapeHTML(err.message)}</span>`);
-    loadConsoleUsers();
-  }
-});
-$("#conUsersBody").addEventListener("click", async (e) => {
-  const tr = e.target.closest("tr[data-uid]");
-  if (!tr) return;
-  const uid = tr.dataset.uid;
-  if (e.target.closest(".u-dis")) {
-    const currentlyDisabled = tr.children[6].textContent.includes("已停用");
-    try {
-      await api(`/api/console/users/${encodeURIComponent(uid)}`, { method: "PATCH", body: { disabled: !currentlyDisabled } });
-      await loadConsoleUsers();
-    } catch (err) { toast(`<span class="err">${escapeHTML(err.message)}</span>`); }
-  } else if (e.target.closest(".u-pw")) {
-    const pw = await inlineInput(e.target.closest(".u-pw"), "新密碼（至少 8 碼）", "", "至少 8 碼新密碼");
-    if (!pw) return;
-    try {
-      await api(`/api/console/users/${encodeURIComponent(uid)}`, { method: "PATCH", body: { password: pw } });
-      toast("<span>已重設密碼</span>");
-    } catch (err) { toast(`<span class="err">${escapeHTML(err.message)}</span>`); }
-  } else if (e.target.closest(".u-del")) {
-    if (!armDelete(e.target.closest(".u-del"))) return;
-    try {
-      await api(`/api/console/users/${encodeURIComponent(uid)}`, { method: "DELETE" });
-      await Promise.all([loadConsoleUsers(), loadConsoleOverview()]);
-      toast("<span>已刪除使用者及其資料</span>");
-    } catch (err) { toast(`<span class="err">${escapeHTML(err.message)}</span>`); }
-  }
-});
-
-async function loadConsoleUsage() {
-  const days = $("#conUsageDays").value;
-  await renderUsage($("#conUsageBody"), await api(`/api/console/usage?days=${days}`), days);
-}
-$("#conUsageDays").onchange = loadConsoleUsage;
-$("#conUsageExport").onclick = async () => {
-  const days = $("#conUsageDays").value, r = await fetch(`/api/console/usage/export?days=${days}`);
-  if (!r.ok) return toast(`<span class="err">匯出失敗</span>`);
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await r.blob()), download: `lantern-usage-${days}d.csv` });
-  a.click(); URL.revokeObjectURL(a.href);
-};
-
-async function loadConsoleEvents() {
-  $("#conPaperBox").hidden = true;
-  $("#conEventsBox").hidden = false;
-  const q = $("#conEvQ").value.trim();
-  const qs = new URLSearchParams({ days: $("#conEvDays").value, level: $("#conEvLevel").value,
-    [/^[0-9a-f]{12}$/.test(q) ? "paper" : "user"]: q });
-  try {
-    $("#conEventsBody").innerHTML = eventsTable(await api(`/api/console/events?${qs}`), "這段期間沒有符合的事件。");
-    muiTables($("#conEventsBody"));
-  } catch (e) { $("#conEventsBody").innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`; }
-}
-$("#conEvDays").onchange = $("#conEvLevel").onchange = $("#conEvQ").onchange = loadConsoleEvents;
-$("#conEventsBody").addEventListener("click", async (e) => {
-  const pb = e.target.closest("[data-pid]");
-  if (pb) {
-    conPid = pb.dataset.pid;
-    $("#conEventsBox").hidden = true;
-    $("#conPaperBox").hidden = false;
-    $("#conPaperBody").innerHTML = '<p class="muted">載入中…</p>';
-    try {
-      const d = await api(`/api/console/papers/${encodeURIComponent(conPid)}`);
-      const kinds = Object.entries(d.cache.kinds).map(([k, n]) => `${k} ${n}`).join("、") || "沒有快取";
-      $("#conPaperBody").innerHTML = `<h3>${escapeHTML(d.title || d.filename)}</h3><table><tbody>
-        <tr><td>擁有者</td><td>${escapeHTML(d.owner)}（${escapeHTML(d.owner_id)}）</td></tr>
-        <tr><td>論文 id／檔名</td><td>${escapeHTML(d.id)}／${escapeHTML(d.filename)}</td></tr>
-        <tr><td>匯入時間</td><td>${fmtDate(d.created)}</td></tr>
-        <tr><td>頁數</td><td>${d.num_pages} 頁；掃描頁 ${d.scanned_pages}，OCR 成功 ${d.ocr_pages}</td></tr>
-        <tr><td>檢索段落</td><td>${d.chunks} 段，其中 ${d.chunks_embedded} 段有向量</td></tr>
-        <tr><td>快取</td><td>摘要：${d.cache.summary ? "有" : "沒有"}；已翻譯 ${d.cache.translated_pages}／${d.num_pages} 頁<br><span class="muted small">${escapeHTML(kinds)}</span></td></tr>
-        </tbody></table><h3>這篇的事件</h3>${eventsTable(d.events, "沒有事件。")}`;
-      muiTables($("#conPaperBody"));
-    } catch (err) { $("#conPaperBody").innerHTML = `<p class="err">${escapeHTML(err.message)}</p>`; }
-    return;
-  }
-  const tr = e.target.closest("tr.ev");
-  if (!tr) return;
-  tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden;
-  $(".evmsg", tr).setAttribute("aria-expanded", !tr.nextElementSibling.hidden);
-});
-$("#conPaperBack").onclick = () => { $("#conPaperBox").hidden = true; $("#conEventsBox").hidden = false; };
-$("#conPaperOpen").onclick = () => openPaper(conPid).catch((e) => toast(`<span class="err">打不開：${escapeHTML(e.message)}</span>`));
-
-/* ---------------- 故障與診斷（相容舊 dialog，docs/admin.md） ---------------- */
-const LEVEL_CLS = { REPORT: "warn", ERROR: "err", WARNING: "warn" };
-// 每筆一列，下一列是收起來的完整訊息與 traceback；點那列（或訊息按鈕）展開
-const eventsTable = (rows, empty) => !rows.length ? `<p class="muted">${empty}</p>` :
-  `<table><thead><tr><th>時間</th><th>等級</th><th>使用者</th><th>論文</th><th>功能</th><th>訊息</th></tr></thead><tbody>${rows.map((e) => `
-  <tr class="ev"><td>${fmtDate(e.ts)}</td><td class="${LEVEL_CLS[e.level] || ""}">${escapeHTML(e.level)}</td><td>${escapeHTML(e.user)}</td>
-    <td>${!e.paper_id ? "" : e.paper_title ? `<button class="link small" data-pid="${escapeHTML(e.paper_id)}">${escapeHTML(e.paper_title)}</button>`
-      : '<span class="muted">（已刪除）</span>'}</td>
-    <td>${escapeHTML(TASK_NAMES[e.task] || e.task || "")}</td>
-    <td><button class="link small evmsg" aria-expanded="false">${escapeHTML(e.message.length > 120 ? e.message.slice(0, 120) + "…" : e.message)}</button></td></tr>
-  <tr hidden><td colspan="6"><pre>${escapeHTML(`${e.source}\n${e.message}${e.detail ? `\n\n${e.detail}` : ""}`)}</pre></td></tr>`).join("")}</tbody></table>`;
-async function showEvents() {
-  const q = $("#adminQ").value.trim();
-  // 論文 id 是 12 位十六進位（db.new_id）；其他當成使用者 id、email 或名稱
-  const qs = new URLSearchParams({ days: $("#adminDays").value, level: $("#adminLevel").value,
-    [/^[0-9a-f]{12}$/.test(q) ? "paper" : "user"]: q });
-  try {
-    $("#adminEvents").innerHTML = eventsTable(await api(`/api/admin/events?${qs}`), "這段期間沒有符合的事件。");
-    muiTables($("#adminEvents"));
-  } catch (e) { $("#adminEvents").innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`; }
-}
-let adminPid = null;
-async function showPaperDiag(pid) {
-  adminPid = pid;
-  $("#adminList").hidden = true;
-  $("#adminPaper").hidden = false;
-  const body = $("#adminPaperBody");
-  body.innerHTML = '<p class="muted">載入中…</p>';
-  let d;
-  try { d = await api(`/api/admin/papers/${encodeURIComponent(pid)}`); }
-  catch (e) { body.innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`; return; }
-  const kinds = Object.entries(d.cache.kinds).map(([k, n]) => `${k} ${n}`).join("、") || "沒有快取";
-  body.innerHTML = `<h3>${escapeHTML(d.title || d.filename)}</h3><table><tbody>
-    <tr><td>擁有者</td><td>${escapeHTML(d.owner)}（${escapeHTML(d.owner_id)}）</td></tr>
-    <tr><td>論文 id／檔名</td><td>${escapeHTML(d.id)}／${escapeHTML(d.filename)}</td></tr>
-    <tr><td>匯入時間</td><td>${fmtDate(d.created)}</td></tr>
-    <tr><td>頁數</td><td>${d.num_pages} 頁；掃描頁 ${d.scanned_pages}，OCR 成功 ${d.ocr_pages}</td></tr>
-    <tr><td>檢索段落</td><td>${d.chunks} 段，其中 ${d.chunks_embedded} 段有向量</td></tr>
-    <tr><td>快取</td><td>摘要：${d.cache.summary ? "有" : "沒有"}；已翻譯 ${d.cache.translated_pages}／${d.num_pages} 頁<br><span class="muted small">${escapeHTML(kinds)}</span></td></tr>
-    </tbody></table>
-    <h3>最近的模型呼叫</h3>${!d.usage.length ? '<p class="muted">沒有紀錄。</p>' :
-      `<table><thead><tr><th>時間</th><th>功能</th><th>模型</th><th>花費</th></tr></thead><tbody>${d.usage.map((u) =>
-        `<tr><td>${fmtDate(u.ts)}</td><td>${escapeHTML(TASK_NAMES[u.task] || u.task)}</td><td>${escapeHTML(u.model)}</td><td>${usd(u.cost)}</td></tr>`).join("")}</tbody></table>`}
-    <h3>這篇的事件</h3>${eventsTable(d.events, "沒有事件。")}`;
-  muiTables(body);
-}
-$("#btnAdmin").onclick = () => {
-  $("#setDlg").close();
-  $("#adminPaper").hidden = true;
-  $("#adminList").hidden = false;
-  $("#adminDlg").showModal();
-  showEvents();
-};
-$("#adminDays").onchange = $("#adminLevel").onchange = $("#adminQ").onchange = showEvents;
-$("#adminDlg").addEventListener("click", (e) => {
-  const pb = e.target.closest("[data-pid]");
-  if (pb) return showPaperDiag(pb.dataset.pid);
-  const tr = e.target.closest("tr.ev");
-  if (!tr) return;
-  tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden;
-  $(".evmsg", tr).setAttribute("aria-expanded", !tr.nextElementSibling.hidden);
-});
-$("#adminBack").onclick = () => { $("#adminPaper").hidden = true; $("#adminList").hidden = false; };
-$("#adminOpen").onclick = () => {
-  $("#adminDlg").close();
-  openPaper(adminPid).catch((e) => toast(`<span class="err">打不開：${escapeHTML(e.message)}</span>`));
-};
-$("#adminClose").onclick = () => $("#adminDlg").close();
 
 /* ---------------- 回報問題（所有人，docs/admin.md） ---------------- */
 let reportCtx = {};

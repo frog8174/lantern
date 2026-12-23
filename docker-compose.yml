@@ -1,8 +1,24 @@
+# 模型、登入、開放註冊等設定都寫在 .env（從 .env.example 複製），沒有這個檔也能啟動。需要 Docker Compose 2.24 以上
 services:
-  lantern:
+  # Linux 上第一次啟動時，./data 由 Docker 建立、屬於 root，容器裡的使用者（uid 10001）寫不進去：先交給它再啟動。
+  # 有些檔案系統不能改擁有者，失敗就略過，真的寫不進去時 lantern 會說明怎麼處理
+  prepare:
+    image: lantern:local
     build: .
-    # 公開映像範例（若已發佈至 GHCR）：
-    # image: ghcr.io/frog8174/lantern:0.4.0
+    user: "0"
+    network_mode: none
+    volumes:
+      - ./data:/data
+    command: ["sh", "-c", "chown -R 10001:10001 /data || true"]
+
+  lantern:
+    image: lantern:local
+    build: .
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    env_file:
+      - path: .env
+        required: false
     ports:
       # 預設只開給本機：local 模式沒有登入，開在所有介面等於讓同網路的人當管理員。
       # 要給別人連：把 AUTH_MODE 改成 password，再把下面的 127.0.0.1: 拿掉
@@ -14,11 +30,6 @@ services:
       AUTH_MODE: ${AUTH_MODE:-local}
       LOCAL_USER_ID: ${LOCAL_USER_ID:-local}
       LOCAL_USER_NAME: ${LOCAL_USER_NAME:-Me}
-      ALLOW_USER_KEYS: ${ALLOW_USER_KEYS:-true}
-      ALLOW_PRIVATE_URLS: ${ALLOW_PRIVATE_URLS:-true}
-      # 選填：固定金鑰（留空會自動在 ./data/.secret_key 產生並持久化）
-      # LANTERN_SECRET_KEY: ""
-      # SESSION_SECRET: ""
     extra_hosts:
       # 讓容器內可用 http://host.docker.internal:11434/v1 連到宿主機的 Ollama / vLLM / LM Studio
       - "host.docker.internal:host-gateway"

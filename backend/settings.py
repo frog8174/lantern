@@ -269,6 +269,9 @@ def resolve(uid: str | None = None, draft: dict | None = None, include_user: boo
                 state["task_models"][t] = state["fast_model"]
     state["task_models"]["align"] = state["task_models"].get("align") or state["task_models"].get("translate") or ""
 
+    if state["reasoning"] in ("", "auto"):  # 又短又多的工作不必思考：比較快，也不會把輸出上限用在思考上
+        state["task_reasoning"] = {**state["task_reasoning"], **{t: state["task_reasoning"].get(t) or "off" for t in FAST_TASKS}}
+
     state["vlm_base_url"] = state["vlm_base_url"] or state["base_url"]
     state["vlm_api_key"] = state["vlm_api_key"] or state["api_key"]
     state["ocr_base_url"] = state["ocr_base_url"] or state["vlm_base_url"]
@@ -276,6 +279,7 @@ def resolve(uid: str | None = None, draft: dict | None = None, include_user: boo
     state["ocr_model"] = state["ocr_model"] or state["vlm_model"] or state["model"]
     state["embed_base_url"] = state["embed_base_url"] or state["base_url"]
     state["embed_api_key"] = state["embed_api_key"] or state["api_key"]
+    state["rerank_base_url"] = state["rerank_base_url"] or state["embed_base_url"]
     state["rerank_api_key"] = state["rerank_api_key"] or state["embed_api_key"]
 
     if config.LLM_MOCK:

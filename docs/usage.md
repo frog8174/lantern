@@ -13,14 +13,17 @@
 - 名單用 email（oidc）或使用者 id（dev），以逗號分隔；
 - 本機設在 `.env`，正式環境設在 ConfigMap。
 
-看的地方是「設定 → 查看 API 用量與花費」。內容包括總花費、快取命中率，以及依功能、模型、使用者、論文、日期分組的表格。
+看的地方是後台的「用量」（`/console/#usage`），個人的在「設定 → 我的 API 用量」。後台可以：
+- 換單位（Tokens、花費、次數）與期間（24 小時到 90 天），並和前一個同樣長、同樣進度的期間比較；紀錄不夠長就不比；
+- 點某一天只看那天；點功能、模型、使用者或論文只看那一項，圖上同時留著全部的量當背景。
 
-API 是 `GET /api/admin/usage?days=30`，非管理者呼叫會得到 403。
+API 是 `GET /api/console/usage?days=30&t=&task=&model=&user=&paper=`，`t` 是某一段的開頭（`series[].t`）。期間從同一刻起算：1 天是最近 24 個整點，更長是含今天的日曆天，所以總覽、用量和 CSV 的總數一致。
+舊的 API 是 `GET /api/admin/usage?days=30`，非管理者呼叫會得到 403。
 
 事件列表、論文診斷、唯讀檢視別人的論文與使用者回報見 docs/admin.md。
 
 ## 匯出 CSV
-用量視窗右上的「匯出 CSV」會下載所選期間的每一筆呼叫（新的在前），檔名是 `lantern-usage-{days}d.csv`。
+用量頁右上的「CSV」會下載所選期間的每一筆呼叫（新的在前），檔名是 `lantern-usage-{days}d.csv`。
 
 API 是 `GET /api/admin/usage/export?days=30`：只限管理者（其他人 403），`days` 限 1–365。欄位依序是：
 

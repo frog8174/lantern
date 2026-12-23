@@ -26,10 +26,12 @@
 docker compose up -d
 ```
 
-打開 `http://localhost:7800`，預設為單人免登入模式（`AUTH_MODE=local`）。點右上角「管理後台」→「模型與系統」，挑選服務商範本（OpenAI、Anthropic Claude、Google Gemini、OpenRouter、DeepSeek、Ollama 或 vLLM），貼上 API Key 並按「測試連線」、「儲存設定」即可使用（個人版的模型設定只在這一處）。
+打開 `http://localhost:7800`，預設為單人免登入模式（`AUTH_MODE=local`）。點右上角「管理後台」→「模型」，挑選服務商範本（OpenAI、Anthropic Claude、Google Gemini、OpenRouter、DeepSeek、Ollama 或 vLLM），貼上 API Key 並按「測試連線」、「儲存設定」即可使用（個人版的模型設定只在這一處）。
 
 - 所有資料（`app.db`、PDF、縮圖與加密主金鑰 `.secret_key`）保存在 `./data`。
 - 預設只開給本機（`127.0.0.1`）：免登入模式不適合讓同網路的人連。要多人使用請改 `AUTH_MODE=password`，並調整 `docker-compose.yml` 的 `ports`。
+- 模型、開放註冊、SSO 等也可以寫在 `.env`（從 `.env.example` 複製），`docker compose` 會讀進去（需要 Docker Compose 2.24 以上）。
+- 介面用到的程式都在映像裡，沒有外網也能用；只有網路字體會改用電腦裡的字體。
 - 容器已設定 `host.docker.internal`，可直接連接宿主機的 Ollama（`http://host.docker.internal:11434/v1`）或 vLLM。
 
 ### 本機開發（`uv`）
@@ -58,7 +60,7 @@ uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 7800
 - **語境感知解釋與框選問圖**：選取文字（`E`）自動帶入標題、摘要與前後頁給模型解釋並可追問；按住 `Shift` 拖曳框選圖表或公式直接送視覺模型；滑過正文 `Figure` / `Table` 即浮出原圖預覽。
 - **頁邊標註與私人筆記**：自動畫重點會將「新穎 / 方法 / 結果」引線標在紙外留白；右側筆記分頁支援 Markdown、LaTeX、一鍵引用原文（含可點回原處的深連結）、由標註擬初稿、匯出 `.md` 與獨立列印。
 - **研究主題 Wiki 與論文對話**：可將多篇論文歸入同一個研究主題，自動維護概念頁與跨論文問答（每條說法附 `[[paper:id#p頁碼]]` 出處）；單篇聊天支援短文整篇快取、長文混合檢索（Embedding + BM25 + Rerank）。
-- **模型設定與管理後台**：個人自架（`local`）統一於頂列「管理後台 → 模型與系統」設定 API Key 與主力／輕量模型分流；團隊部署（`password` / `oidc`）另支援管理員於管理後台（`/api/console/*`）設定全站預設、管理帳號、匯出用量 CSV、檢視事件診斷，並可開放使用者於設定頁自備金鑰（BYOK）。
+- **模型設定與管理後台**：個人自架（`local`）統一於頂列「管理後台 → 模型」設定 API Key 與主力／輕量模型分流；團隊部署（`password` / `oidc`）另支援管理員於管理後台（`/api/console/*`）設定全站預設、管理帳號、匯出用量 CSV、檢視事件診斷，並可開放使用者於設定頁自備金鑰（BYOK）。
 
 <details>
 <summary>閱讀頁快捷鍵</summary>
@@ -68,6 +70,7 @@ uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 7800
 | 解釋選取文字 | `E` |
 | 翻譯選取段落 | `T` |
 | 畫螢光筆 | `H`（滑過工具列可換色） |
+| 燈下模式：只照亮正在讀的地方 | `L`（或頂列「燈下」）；`Shift + L` 只照游標周圍；右上旋鈕調整範圍 |
 | 寫頁邊註解 | `C` 或選字後按右鍵 |
 | 引用原文至筆記 | `Q` |
 | 框選圖表或公式 | 按住 `Shift` 拖曳 |
@@ -110,6 +113,7 @@ uv run pytest -q
 - 閱讀器、筆記與研究主題 Wiki：[docs/reader.md](docs/reader.md) ｜ [docs/notes-design.md](docs/notes-design.md) ｜ [docs/wiki.md](docs/wiki.md)
 - 檢索、對齊與 RAG：[docs/chat-rag.md](docs/chat-rag.md) ｜ [docs/retrieval.md](docs/retrieval.md) ｜ [docs/labse.md](docs/labse.md)
 - 認證、後台、部署與分支規範：[docs/auth.md](docs/auth.md) ｜ [docs/admin.md](docs/admin.md) ｜ [docs/deploy.md](docs/deploy.md) ｜ [docs/branches.md](docs/branches.md)
+- 安全護欄：[docs/guardrails.md](docs/guardrails.md)
 
 參與開發請看 [CONTRIBUTING.md](CONTRIBUTING.md)，安全性問題請依 [SECURITY.md](SECURITY.md) 私下回報，版本變更見 [CHANGELOG.md](CHANGELOG.md)。
 

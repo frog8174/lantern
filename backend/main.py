@@ -39,6 +39,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import time
 from datetime import datetime
 from typing import Annotated, AsyncIterator, Callable, Literal
@@ -54,7 +55,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, cite, config, console, crypto, db, features, llm, log, pdf_parse, retrieval, sentalign, settings
+from . import auth, cite, config, console, crypto, db, features, llm, log, pdf_parse, reading, retrieval, sentalign, settings
 from .pdf_parse import parse_pdf
 
 app = FastAPI(title="Paper Reader")
@@ -70,6 +71,35 @@ async def unhandled_error(request: Request, exc: Exception):
     """沒接住的例外：記下 traceback（使用者、論文由 usage_ctx 帶），前端只看到 internal error。"""
     logging.getLogger("lantern.http").error("%s %s failed", request.method, request.url.path, exc_info=exc)
     return JSONResponse({"detail": "internal error"}, status_code=500)
+
+MAX_PDF_BYTES = 150 * 1024 * 1024
+
+
+class LimitBody:
+    """請求太大就不收。FastAPI 會先把整個上傳存到 /tmp 才進到我們的程式，所以要在最外層擋，不然磁碟和記憶體先被塞滿。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit, seen = MAX_PDF_BYTES + 1024 * 1024, 0  # 多留 1 MB 給表單的其他欄位
+        too_big = HTTPException(413, "PDF 超過 150 MB")
+        if int(dict(scope["headers"]).get(b"content-length", b"0")) > limit:  # uvicorn 已經檢查過是數字
+            return await JSONResponse({"detail": too_big.detail}, 413)(scope, receive, send)
+
+        async def counted():  # 沒寫長度的（chunked）邊收邊算
+            nonlocal seen
+            m = await receive()
+            seen += len(m.get("body", b""))
+            if seen > limit:
+                raise too_big
+            return m
+        await self.app(scope, counted, send)
+
+
+app.add_middleware(LimitBody)
 
 # 登入 session：簽章 cookie（OIDC 的 state／nonce／PKCE 與 password 登入皆存在這裡）。
 # OIDC 模式一定要設 SESSION_SECRET；其他模式未設則從持久化主金鑰穩定衍生。
@@ -182,11 +212,16 @@ def login(body: LoginIn, request: Request, response: Response):
         if not u:
             raise HTTPException(401, "unknown user")
         response.set_cookie("uid", u["id"], httponly=True, samesite="lax")
-        return u
+        return u | {"admin": _is_admin(u)}
     if config.AUTH_MODE == "password":
+        name, ip = (body.username or "").strip().lower(), request.client.host if request.client else ""
+        if wait := auth.login_wait(name, ip):
+            raise HTTPException(429, f"試太多次了，請 {-(-wait // 60)} 分鐘後再試", {"Retry-After": str(wait)})
         u = db.get_user_by_login(body.username or "")
         if not u or u["disabled"] or not crypto.verify_password(body.password or "", u["password_hash"]):
+            auth.login_failed(name, ip)
             raise HTTPException(401, "帳號或密碼錯誤")
+        auth.login_ok(name, ip)
         request.session.clear()
         request.session["uid"] = u["id"]
         pub = {"id": u["id"], "name": u["name"], "email": u["email"]}
@@ -300,7 +335,7 @@ class ReportIn(BaseModel):
 
 @app.post("/api/report")
 def report(body: ReportIn, uid: Uid):
-    """使用者回報問題：寫進 events（level=REPORT），管理者在「故障與診斷」看得到。"""
+    """使用者回報問題：寫進 events（level=REPORT），管理者在後台「問題」看得到。"""
     if not body.text.strip():
         raise HTTPException(422, "請描述發生了什麼")
     p = db.get_paper(body.paper_id) if body.paper_id else None
@@ -399,7 +434,7 @@ def get_me_llm(uid: Uid):
 @app.put("/api/me/llm")
 def put_me_llm(body: UserLlmIn, uid: Uid):
     if config.AUTH_MODE == "local":
-        raise HTTPException(400, "個人版的模型與語言請到「管理後台 → 模型與系統」設定")
+        raise HTTPException(400, "個人版的模型與語言請到「管理後台 → 模型」設定")
     raw = db.get_settings(uid)
     eff = settings.resolve(uid)
     is_adm = _is_admin(db.get_user(uid))
@@ -468,6 +503,9 @@ def sse(gen: AsyncIterator[str], on_done: Callable[[str], None] | None = None) -
         full = []
         try:
             async for piece in gen:
+                if isinstance(piece, dict):  # 回答以外的資訊（例如聊天的「這次讀了哪裡」）
+                    yield f"data: {json.dumps(piece, ensure_ascii=False)}\n\n"
+                    continue
                 full.append(piece)
                 yield f"data: {json.dumps({'t': piece}, ensure_ascii=False)}\n\n"
             if on_done:
@@ -524,7 +562,14 @@ async def _ingest(uid: str, pid: str, filename: str, path: str, workspace: str |
         sha = hashlib.sha256(f.read()).hexdigest()
     if dup := db.find_duplicate(uid, sha256=sha):  # 同一個檔案：連解析都不用
         return _duplicate(uid, dup, path, workspace)
-    parsed = parse_pdf(path)
+    parsed = None
+    try:
+        parsed = parse_pdf(path)
+    except Exception as e:  # 壞掉、有密碼、其實不是 PDF
+        logging.getLogger("lantern.ingest").warning("cannot parse pdf: %s", type(e).__name__)
+    if not parsed:  # 離開 except 才刪：例外還握著檔案時，Windows 刪不掉
+        os.remove(path)
+        raise HTTPException(400, "這個 PDF 打不開，檔案可能壞了或有密碼保護")
     cfg = llm.current_cfg()
     ocr_error = None
     if parsed.scanned_pages and cfg["ocr_enabled"]:
@@ -532,7 +577,7 @@ async def _ingest(uid: str, pid: str, filename: str, path: str, workspace: str |
         pdf_parse.apply_ocr(parsed, results)
     if dup := db.find_duplicate(uid, doi=_first_doi(parsed), title=parsed.title):  # 在建索引（最花時間）之前
         return _duplicate(uid, dup, path, workspace)
-    n = await retrieval.build_index(pid, parsed.blocks)
+    n = await retrieval.build_index(pid, parsed.blocks, parsed.outline)
     meta = parsed.to_dict()
     db.add_paper(uid, pid, filename, parsed.title, meta, sha)
     if workspace:
@@ -554,7 +599,7 @@ def _public(p: dict, uid: str) -> dict:
     return {"id": p["id"], "filename": p["filename"], "title": m["title"], "num_pages": m["num_pages"],
             "page_sizes": m["page_sizes"], "outline": m["outline"], "abstract": m["abstract"],
             "references": len(m["references"]), "full_text_fits": features.full_text_fits(p),
-            "scanned_pages": m.get("scanned_pages", []), "ocr_pages": m.get("ocr_pages", []),
+            "scanned_pages": m.get("scanned_pages", []), "ocr_pages": m.get("ocr_pages", []), "hidden": m.get("hidden", []),
             "tags": p.get("tags", []), "note": p.get("note") or "",  # note：論文卡備註，筆記分頁頂端唯讀顯示
             **({"owner": _display(p["user_id"])} if p["user_id"] != uid else {})}
 
@@ -569,7 +614,7 @@ async def upload(file: UploadFile, uid: Uid, workspace: str | None = Form(None))
     pid = db.new_id()
     path = _pdf_path(pid)
     with open(path, "wb") as f:
-        f.write(await file.read())
+        await asyncio.to_thread(shutil.copyfileobj, file.file, f)  # 一段一段寫，不把整個檔案讀進記憶體
     return await _ingest(uid, pid, file.filename, path, workspace)
 
 
@@ -578,7 +623,6 @@ class ArxivIn(BaseModel):
     workspace: str | None = None
 
 
-MAX_PDF_BYTES = 150 * 1024 * 1024
 
 
 @app.post("/api/papers/arxiv")
@@ -599,9 +643,12 @@ async def import_url(body: ArxivIn, uid: Uid):
     else:
         raise HTTPException(400, "請輸入 arXiv 編號（例：2401.01234）或 PDF 的網址（http/https）")
     try:
-        async with httpx.AsyncClient(timeout=90, follow_redirects=True,
-                                     headers={"User-Agent": "Mozilla/5.0 (Lantern paper reader)"}) as client:
-            r = await client.get(src)
+        async with httpx.AsyncClient(timeout=90, headers={"User-Agent": "Mozilla/5.0 (Lantern paper reader)"}) as client:
+            for _ in range(8):  # 自己跟著轉址走：每一站都要檢查，不然轉到內網就擋不住
+                r = await client.get(src)
+                if not r.is_redirect:
+                    break
+                src = settings.validate_http_url(str(r.next_request.url), llm.current_cfg()["allow_private_urls"])
     except httpx.HTTPError as e:
         raise HTTPException(502, f"下載失敗：{type(e).__name__}")
     if r.status_code != 200:
@@ -628,7 +675,8 @@ def papers(uid: Uid, workspace: str | None = None):
 
 @app.get("/api/papers/{pid}")
 def paper(pid: str, uid: Uid):
-    return _public(_paper_or_404(pid, uid), uid)
+    # summary：已經產生過的摘要直接帶上，前端打開就看得到，不必再按一次
+    return _public(_paper_or_404(pid, uid), uid) | {"summary": db.cache_get(pid, "summary") or ""}
 
 
 @app.get("/api/papers/{pid}/pdf")
@@ -690,13 +738,13 @@ THUMB_DIR = config.DATA_DIR / "thumbs"
 
 
 @app.get("/api/papers/{pid}/thumb.png")
-def paper_thumb(pid: str, uid: Uid):
-    """第一頁縮圖（論文卡、書架用）。畫一次就存檔。"""
+def paper_thumb(pid: str, uid: Uid, big: bool = False):
+    """第一頁縮圖（論文列、紙堆用；big＝首頁燈下那張）。畫一次就存檔。"""
     _paper_or_404(pid, uid)
-    f = THUMB_DIR / f"{pid}.png"
+    f = THUMB_DIR / f"{pid}{'-big' if big else ''}.png"
     if not f.exists():
         THUMB_DIR.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(pdf_parse.render_page_png(_pdf_path(pid), 0, dpi=36))
+        f.write_bytes(pdf_parse.render_page_png(_pdf_path(pid), 0, dpi=110 if big else 36))
     return FileResponse(f, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
 
@@ -719,7 +767,7 @@ def search(q: str, uid: Uid):
 def delete(pid: str, uid: Uid):
     _paper_or_404(pid, uid, write=True)
     db.delete_paper(pid)
-    for f in (PDF_DIR / f"{pid}.pdf", THUMB_DIR / f"{pid}.png"):
+    for f in (PDF_DIR / f"{pid}.pdf", THUMB_DIR / f"{pid}.png", THUMB_DIR / f"{pid}-big.png"):
         f.unlink(missing_ok=True)
     return {"ok": True}
 
@@ -741,7 +789,7 @@ async def explain(pid: str, uid: Uid, body: SelectionIn):
 @app.post("/api/papers/{pid}/translate")
 async def translate(pid: str, uid: Uid, body: SelectionIn):
     p = _paper_or_404(pid, uid)
-    return sse(llm.stream_chat(features.translate_messages(p, body.text, body.page), task="translate"))
+    return sse(llm.stream_chat(features.translate_messages(p, body.text), task="translate"))
 
 
 class PageIn(BaseModel):
@@ -754,7 +802,7 @@ async def translate_page(pid: str, uid: Uid, body: PageIn):
     cached = db.cache_get(pid, "page_translation", str(body.page))
     if cached:
         return sse(_cached_text(cached))
-    return sse(llm.stream_chat(features.page_translate_messages(p, body.page), task="translate", max_tokens=4096),
+    return sse(llm.stream_chat(features.translate_messages(p, p["meta"]["pages"][body.page]), task="translate", max_tokens=4096),
                on_done=lambda t: db.cache_set(pid, "page_translation", t, str(body.page)))
 
 
@@ -888,7 +936,7 @@ async def _pretranslate(pid: str) -> None:
                     pass
             except Exception as e:  # 某頁失敗不影響其他頁；打開那頁時會再試
                 logging.getLogger("lantern.pretranslate").error("%s p.%s: %s: %s", pid, page, type(e).__name__, e,
-                                                                exc_info=True)
+                                                                exc_info=True, extra={"task": "translate"})
     finally:
         _translating.discard(pid)
 
@@ -915,15 +963,44 @@ class ChatIn(BaseModel):
 async def chat(pid: str, uid: Uid, body: ChatIn):
     p = _paper_or_404(pid, uid, write=True)
     history = db.list_messages(pid, limit=1000, ctx=True)
-    msgs, ctx = await features.chat_messages(p, history, body.question, body.page)
-    db.add_message(pid, "user", body.question, ctx)
-    return sse(llm.stream_chat(msgs, task="chat"), on_done=lambda t: db.add_message(pid, "assistant", t))
+    mid = db.add_message(pid, "user", body.question)
+    kept = [""]
+
+    def save(ctx: str) -> None:
+        kept[0] = ctx
+        db.set_message_ctx(mid, ctx)
+
+    async def answer() -> AsyncIterator[str | dict]:
+        text = ""
+        async for piece in features.chat_stream(p, history, body.question, body.page, save):
+            text += piece
+            yield piece
+        before = [m["ctx"] for m in history if m["role"] == "user"][-features.KEEP:]
+        yield reading.receipt(p, [*before, kept[0]], text)
+    return sse(answer(), on_done=lambda t: db.add_message(pid, "assistant", t))
 
 
 @app.get("/api/papers/{pid}/chat")
 def chat_history(pid: str, uid: Uid):
-    _paper_or_404(pid, uid)
-    return db.list_messages(pid, limit=200)
+    p = _paper_or_404(pid, uid)
+    out, ctxs = [], []
+    for m in db.list_messages(pid, limit=200, ctx=True):
+        if m["role"] == "user":
+            ctxs.append(m["ctx"])
+        extra = {} if m["role"] == "user" else reading.receipt(p, ctxs[-features.KEEP - 1:], m["content"])
+        out.append({"role": m["role"], "content": m["content"], **extra})
+    return out
+
+
+class ClaimIn(BaseModel):
+    page: int  # 從 0 起
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/papers/{pid}/locate")
+async def locate(pid: str, body: ClaimIn, uid: Uid):
+    """回答裡某句引用對應到那一頁的哪一段（座標 0–1），點引用時亮出來。"""
+    return {"rects": await reading.locate(_paper_or_404(pid, uid), body.page, body.text)}
 
 
 @app.delete("/api/papers/{pid}/chat")
@@ -939,8 +1016,13 @@ async def summary(pid: str, uid: Uid, refresh: bool = False):
     cached = None if refresh else db.cache_get(pid, "summary")
     if cached:
         return sse(_cached_text(cached))
-    return sse(llm.stream_chat(features.summary_messages(p), task="summary", max_tokens=3000),
-               on_done=lambda t: db.cache_set(pid, "summary", t))
+    if refresh:
+        db.cache_set(pid, "digest", "")  # 重新產生＝重讀，逐章重點也重做
+
+    async def write() -> AsyncIterator[str]:  # 長論文要先逐章讀過；放在串流裡，出錯時使用者才看得到原因
+        async for piece in llm.stream_chat(await features.summary_messages(p), task="summary", max_tokens=3000):
+            yield piece
+    return sse(write(), on_done=lambda t: db.cache_set(pid, "summary", t))
 
 
 @app.post("/api/papers/{pid}/auto-highlight")
@@ -1254,7 +1336,7 @@ async def _wiki_job(wid: str, uid: str) -> None:
             if not (db.wiki_pending(wid) and db.get_settings(uid).get("auto_wiki")):
                 break
     except Exception as e:  # 已整理好的論文已寫入 wiki_ingested，再按一次只做剩下的
-        logging.getLogger("lantern.wiki").error("workspace %s: %s: %s", wid, type(e).__name__, e, exc_info=True)
+        logging.getLogger("lantern.wiki").error("workspace %s: %s: %s", wid, type(e).__name__, e, exc_info=True, extra={"task": "wiki"})
         steps.append({"error": f"{type(e).__name__}: {e}"})
     finally:
         steps.append(None)
@@ -1383,6 +1465,15 @@ async def health(request: Request, uid: str | None = Cookie(None)):
     return await llm.check_all()
 
 
+# 最後一道：就算回答裡混進惡意內容，瀏覽器也不執行外來程式、不把資料送出去。
+# 程式只准從自己這裡載入（都收在 frontend/vendor/）；外部只剩網路字體，連不到也不影響使用
+_CSP = "; ".join([
+    "default-src 'none'", "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob:", "connect-src 'self'", "worker-src 'self' blob:", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"])
+_SAFE_HEADERS = {"Content-Security-Policy": _CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
+
+
 class _FrontendFiles(StaticFiles):
     """前端檔案每次都跟伺服器確認版本（有 ETag，沒改就回 304 不重傳），
     否則瀏覽器會拿快取裡的舊 CSS / JS，改版後要強制重新整理才看得到。"""
@@ -1390,6 +1481,7 @@ class _FrontendFiles(StaticFiles):
     async def get_response(self, path, scope):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
+        resp.headers.update(_SAFE_HEADERS)
         return resp
 
 

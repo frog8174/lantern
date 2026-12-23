@@ -63,3 +63,17 @@ def test_unhandled_exception_500_and_event(fake_server, monkeypatch):
     assert e["level"] == "ERROR" and e["source"] == "lantern.http" and "GET /api/papers" in e["message"]
     assert "Traceback" in e["detail"] and "RuntimeError" in e["detail"]
     assert e["user_id"] == "alice"
+
+
+def test_failed_model_call_records_its_task(client, papers):
+    """後台總覽靠 task 說「哪個功能故障中」：真的讓模型呼叫失敗，看有沒有記到。"""
+    from backend import db
+    from tests.conftest import sse
+    old, tag = db.get_system_config(), f"no-such-{uuid.uuid4().hex[:8]}"
+    try:
+        db.set_system_config({**old, "model": tag})
+        _, _, err = sse(client, "POST", f"/api/papers/{papers['numeric']['id']}/explain", {"text": "lantern encoder", "page": 0})
+        assert err and tag in err
+    finally:
+        db.set_system_config(old)
+    assert [(e["level"], e["task"], e["user_id"]) for e in _events(tag)] == [("ERROR", "explain", "alice")]
