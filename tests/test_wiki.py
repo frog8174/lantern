@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 
-from backend import config, db, main
+import pytest
+
+from backend import config, db, features, llm, main, prompts
 from tests.conftest import sse
 
 
@@ -92,18 +94,144 @@ def test_wiki_ask_and_backlinks(client, bob, pdfs, monkeypatch, allow_duplicates
     client.delete(f"/api/papers/{pid}")
 
 
-def test_auto_wiki(client, papers, monkeypatch):
+def test_auto_wiki_is_per_workspace(client, papers, monkeypatch):
     import time
     monkeypatch.setattr(config, "LLM_MOCK", True)
-    client.put("/api/me/settings", json={"auto_wiki": True})
+    pid = papers["numeric"]["id"]
+    off, on = (client.post("/api/workspaces", json={"name": n}).json()["id"] for n in ("Off", "On"))
+    rules = client.get(f"/api/workspaces/{on}/wiki-rules").json()
+    assert rules == {"length": "mid", "parts": ["def", "use", "compare", "debate"], "note": "", "auto": False}
+    assert client.put(f"/api/workspaces/{on}/wiki-rules", json=rules | {"auto": True}).json()["auto"] is True
+    for wid in (off, on):
+        client.post(f"/api/workspaces/{wid}/papers", json={"paper_id": pid})
+    for _ in range(100):  # 背景任務在 app 的事件迴圈裡跑
+        if not db.wiki_pending(on) and on not in main._wiki_jobs:
+            break
+        time.sleep(0.1)
+    assert db.wiki_pending(on) == [] and db.wiki_page(on, "index")
+    assert db.wiki_pending(off) == [pid] and not db.wiki_pages(off)
+    for wid in (off, on):
+        client.delete(f"/api/workspaces/{wid}")
+    assert db.wiki_rules(on) == {}
+
+
+@pytest.fixture
+def ws(client, papers, monkeypatch):
+    """一個已經整理好 Wiki 的研究主題，裡面有兩篇論文。"""
+    monkeypatch.setattr(config, "LLM_MOCK", True)
+    wid = client.post("/api/workspaces", json={"name": "Edit"}).json()["id"]
+    client.post(f"/api/workspaces/{wid}/papers", json={"paper_id": papers["numeric"]["id"]})
+    sse(client, "POST", f"/api/workspaces/{wid}/wiki/update")
+    client.post(f"/api/workspaces/{wid}/papers", json={"paper_id": papers["authoryear"]["id"]})
+    yield wid
+    client.delete(f"/api/workspaces/{wid}")
+
+
+def test_edited_pages_survive_an_update(client, bob, papers, ws):
+    url = f"/api/workspaces/{ws}/wiki/mock-concept"
+    page, mine = client.get(url).json(), f"我自己寫的 [[paper:{papers['authoryear']['id']}#p1]] [[paper:zzz#p2]]"
+    assert page["edited"] is None
+    renamed = client.put(url, json={"title": "新名字", "markdown": page["markdown"], "base": page["updated"]}).json()
+    assert renamed["title"] == "新名字" and renamed["edited"] is None  # 只改名不算改內容
+    assert client.put(url, json={"title": "x", "markdown": "y", "base": page["updated"]}).status_code == 409  # 拿舊的那份來存
+    saved = client.put(url, json={"title": "新名字", "markdown": mine, "base": renamed["updated"]}).json()
+    assert saved["edited"] and set(saved["sources"]) == {papers["numeric"]["id"], papers["authoryear"]["id"]}  # 不在主題裡的 zzz 不收
+    assert [p["slug"] for p in client.get(f"/api/workspaces/{ws}/wiki").json()["pages"] if p["edited"]] == ["mock-concept"]
+
+    saved = client.put(url, json={"title": "新名字", "markdown": "我自己寫的", "base": saved["updated"]}).json()
+    with db.conn() as c:  # 當作還沒收過第二篇
+        c.execute("UPDATE wiki_pages SET sources=? WHERE workspace_id=? AND slug='mock-concept'", (json.dumps([papers["numeric"]["id"]]), ws))
+    sse(client, "POST", f"/api/workspaces/{ws}/wiki/update")
+    after = client.get(url).json()
+    assert after["markdown"].startswith("我自己寫的\n\n## 新加入的論文\n") and "MOCK 重點" in after["markdown"] and after["edited"]
+    assert after["title"] == "新名字" and papers["authoryear"]["id"] in after["sources"]
+
+    vs = client.get(url + "/versions").json()
+    assert [v["mine"] for v in vs] == [True, True, False] and vs[-1]["markdown"] == page["markdown"]
+    back = client.post(f"{url}/versions/{vs[-1]['id']}/restore").json()
+    assert back["markdown"] == page["markdown"] and back["edited"] is None  # 換回 AI 那份，之後照常更新
+    assert client.post(f"{url}/versions/999999/restore").status_code == 404
+    for n in range(db.WIKI_KEEP + 5):
+        db.wiki_save(ws, "mock-concept", "T", f"第 {n} 次", [], mine=True)
+    kept = db.wiki_versions(ws, "mock-concept")
+    assert len(kept) == db.WIKI_KEEP + 1 and [v["mine"] for v in kept].count(False) == 1  # AI 那份不會被擠掉
+
+    for r in (bob.put(url, json={"title": "x", "markdown": "y", "base": 0}), bob.get(url + "/versions"), bob.delete(url),
+              bob.post(url + "/revise", json={"instruction": "x"}), bob.get(f"/api/workspaces/{ws}/wiki-rules"),
+              bob.put(f"/api/workspaces/{ws}/wiki-rules", json={})):
+        assert r.status_code == 404
+    assert client.delete(f"/api/workspaces/{ws}/wiki/index").status_code == 400
+    assert client.delete(url).status_code == 200 and client.get(url).status_code == 404 and db.wiki_versions(ws, "mock-concept") == []
+
+
+def test_an_edit_during_an_update_wins(client, papers, ws, monkeypatch):
+    """模型在寫概念頁的時候使用者存了自己的版本：留使用者的，新論文接在後面。"""
+    async def slow(old, *a):
+        db.wiki_save(ws, "mock-concept", "T", "剛剛存的", old["sources"], mine=True)
+        return "模型寫的"
+    monkeypatch.setattr(features, "_wiki_concept", slow)
+    sse(client, "POST", f"/api/workspaces/{ws}/wiki/update")
+    md = db.wiki_page(ws, "mock-concept")["markdown"]
+    assert md.startswith("剛剛存的") and "模型寫的" not in md and "MOCK 重點" in md
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """送給模型的訊息，全部接成一段文字。"""
+    out: list[str] = []
+
+    async def fake(msgs, **kw):
+        out.append(json.dumps(msgs, ensure_ascii=False))
+        yield "好"
+    monkeypatch.setattr(llm, "stream_chat", fake)
+    return out
+
+
+def test_ask_reads_only_the_picked_papers(client, papers, ws, sent):
+    a, b = papers["numeric"]["id"], papers["authoryear"]["id"]
+    ask = f"/api/workspaces/{ws}/ask"
+    db.wiki_save(ws, f"paper-{a}", "甲頁", "只講甲", [a])
+    db.wiki_save(ws, f"paper-{b}", "乙頁", "只講乙", [b])
+    db.wiki_save(ws, "mixed", "混合頁", "甲乙都講", [a, b])
+    sse(client, "POST", ask, {"question": "全部的問題"})
+    assert all(x in sent[-1] for x in ("只講甲", "只講乙", "甲乙都講"))
+
+    sse(client, "POST", ask, {"question": "lantern encoder only", "papers": [b, "nope"]})
+    msg = sent[-1]
+    assert "只講乙" in msg and f"paper:{b}#" in msg and "這一題只看這幾篇論文" in msg
+    assert not any(x in msg for x in ("只講甲", "甲乙都講", f"paper:{a}#", "全部的問題"))  # 別篇的頁面、原文、先前的對話都不給
+    sse(client, "POST", ask, {"question": "再問乙", "papers": [b]})
+    assert "lantern encoder only" in sent[-1] and "全部的問題" not in sent[-1]
+    assert [m["papers"] for m in client.get(ask).json()] == [None, None, [b], None, [b], None]
+    assert client.post(ask, json={"question": "q", "papers": ["nope"]}).status_code == 400
+
+
+def test_revise_sends_the_page_and_its_sources(client, papers, ws, sent):
+    a = papers["numeric"]["id"]
+    db.wiki_save(ws, "c", "頁名", f"原本的內容 [[paper:{a}#p1]]", [a])
+    text, _, err = sse(client, "POST", f"/api/workspaces/{ws}/wiki/c/revise", {"instruction": "加一張比較表"})
+    assert err is None and text == "好" and "原本的內容" in sent[-1] and "使用者的要求：加一張比較表" in sent[-1]
+    assert db.wiki_page(ws, "c")["markdown"].startswith("原本的內容")  # 採用之前不存
+
+
+def test_wiki_rules_reach_the_prompt():
+    assert "段落：定義、各論文怎麼用、比較、爭議。" in prompts.wiki("wiki_page", {})
+    text = prompts.wiki("wiki_page", {"length": "short", "parts": ["ideas", "def"], "note": "以育種的角度寫"})
+    assert "段落：定義、可以做的題目。" in text and "每段最多 3 點" in text and "以育種的角度寫" in text
+
+
+def test_old_automation_settings_move_to_workspaces(client):
+    wid = client.post("/api/workspaces", json={"name": "Old"}).json()["id"]
+    before = db.get_settings("alice")
+    db.set_settings("alice", {**before, "auto_wiki": True, "auto_translate": True})
+    db.init()
     try:
-        w = client.post("/api/workspaces", json={"name": "Auto"}).json()
-        client.post(f"/api/workspaces/{w['id']}/papers", json={"paper_id": papers["numeric"]["id"]})
-        for _ in range(100):  # 背景任務在 app 的事件迴圈裡跑
-            if not db.wiki_pending(w["id"]) and w["id"] not in main._wiki_jobs:
-                break
-            time.sleep(0.1)
-        assert db.wiki_pending(w["id"]) == [] and db.wiki_page(w["id"], "index")
-        client.delete(f"/api/workspaces/{w['id']}")
+        assert db.wiki_rules(wid) == {"auto": True} and db.get_settings("alice") == before
+        client.put(f"/api/workspaces/{wid}/wiki-rules", json={"auto": False})
+        db.init()
+        assert db.wiki_rules(wid)["auto"] is False  # 只搬一次
     finally:
-        client.put("/api/me/settings", json={"auto_wiki": False})
+        db.set_settings("alice", before)
+        with db.conn() as c:
+            c.execute("DELETE FROM wiki_rules")
+        client.delete(f"/api/workspaces/{wid}")

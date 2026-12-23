@@ -21,7 +21,7 @@ def test_frontend_contains_byok_and_console_elements(fake_server):
         assert console.status_code == 200
         for f in ("console.js", "console.css"):
             assert f in console.text and c.get(f"/console/{f}").status_code == 200
-    for marker in ('href="/console/"', 'id="btnConsole"', 'id="setPreset"', 'id="setApiKey"', 'id="btnMyUsage"'):
+    for marker in ('href="/console/"', 'id="btnConsole"', 'id="setPreset"', 'id="setApiKey"', 'data-go="stats"', 'id="setBack"'):
         assert marker in html
     ids = re.findall(r'\bid="([^"]+)"', console.text)
     assert len(ids) == len(set(ids))

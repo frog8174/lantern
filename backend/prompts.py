@@ -78,8 +78,12 @@ TASKS = {  # 代號: (用到的規則, 任務要求)
 - concepts：2～5 個關鍵概念、方法或資料集。現有頁面有同義的，一定沿用它的 slug；新的 slug 用小寫英文加連字號。note 寫這篇對它的重點，附出處。
 輸出 {"paper_page": {"title": "…", "markdown": "…"}, "concepts": [{"slug": "…", "title": "…", "note": "…"}]}"""),
     "wiki_page": ("base fence lang wiki md", """任務：把新論文的重點併進這個概念頁，輸出合併後的整頁。
-段落：定義、各論文怎麼用、比較、爭議。舊內容的資訊和出處都要留著，重複的合併。
+段落：{parts}。舊內容的資訊和出處都要留著，重複的合併。
 第一行用「# 」寫頁名。只輸出 Markdown。"""),
+    "wiki_revise": ("base fence lang wiki md", """任務：照使用者的要求改寫這一頁 wiki，輸出改完的整頁。
+- 只動和要求有關的地方，其他段落、公式、表格逐字保留。
+- 出處標記跟著原本的說法走，改寫或精簡時也要留著。要補新內容，只能用附上的原文段落，並照段落前面的標記附出處；段落裡沒有的，寫「論文沒有說明」。
+- 不要寫頁名，不要說明改了什麼。只輸出 Markdown。"""),
     "wiki_index": ("base fence lang wiki md", """任務：寫這個研究主題的 wiki 首頁。
 先用一段話概述主題，再把所有頁面分類列成目錄（論文、概念、方法、資料集），每項寫 [[slug|標題]] 加一句說明。
 第一行用「# 」寫標題。只輸出 Markdown。"""),
@@ -120,17 +124,35 @@ page 填那句話所在的頁。
 }
 
 
+# 使用者替一個研究主題設定的整理方式（docs/wiki.md）。段落名稱會出現在畫面上，順序就是寫進頁面的順序
+WIKI_PARTS = {"def": "定義", "use": "各論文怎麼用", "compare": "比較", "debate": "爭議", "limit": "限制", "ideas": "可以做的題目"}
+WIKI_PARTS_DEFAULT = ["def", "use", "compare", "debate"]
+_WIKI_LENGTH = {"short": "- 寫精簡：每段最多 3 點，每點一句。", "long": "- 寫詳細：每個說法都交代條件、數字和原因。"}
+
+
+def wiki(code: str, rules: dict) -> str:
+    """整理 wiki 的 system 訊息，加上這個主題的整理方式。"""
+    parts = [p for p in WIKI_PARTS if p in (rules.get("parts") or WIKI_PARTS_DEFAULT)]
+    text = system(code, parts=parts)
+    more = [_WIKI_LENGTH.get(rules.get("length", ""), "")]
+    if code == "wiki_page" and "ideas" in parts:
+        more.append("- 「可以做的題目」從各論文自己寫的限制和未來工作推出來，每題說明是從哪一點推的。")
+    if note := (rules.get("note") or "").strip():
+        more.append(f"- 使用者對這個主題的要求（和上面的規則衝突時，以上面為準）：{note}")
+    return "\n".join([text, *filter(None, more)])
+
+
 def wants_traditional(messages: list) -> bool:
     """這個任務是不是要求寫台灣繁體字：是的話 llm.stream_chat 會把混進來的簡體換掉。要照抄原文的任務沒有這條規則。"""
     return any(m["role"] == "system" and _TRADITIONAL in m["content"] for m in messages)
 
 
-def system(code: str, qlang: str = "英文", more: bool = False) -> str:
-    """一個任務的 system 訊息。qlang：檢索用的語言；more：可以要求再找小節（聊天）。"""
+def system(code: str, qlang: str = "英文", more: bool = False, parts: list[str] = WIKI_PARTS_DEFAULT) -> str:
+    """一個任務的 system 訊息。qlang：檢索用的語言；more：可以要求再找小節（聊天）；parts：概念頁的段落。"""
     rules, task = TASKS[code]
     names = rules.split()
     lang = llm.current_cfg()["target_lang"]
     if not ("繁體" in lang or "台灣" in lang):
         names = ["lang-other" if n == "lang" else n for n in names]
     text = "\n".join([*(RULES[n] for n in names), "", task, *([RULES["more"]] if more else [])]).strip()
-    return text.replace("{lang}", lang).replace("{qlang}", qlang)
+    return text.replace("{lang}", lang).replace("{qlang}", qlang).replace("{parts}", "、".join(WIKI_PARTS[p] for p in parts))

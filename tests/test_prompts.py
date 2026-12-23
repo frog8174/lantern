@@ -20,7 +20,7 @@ PAPER = {"id": "p1", "filename": "a.pdf", "meta": {
 def test_every_prompt_is_complete(code):
     rules, _ = prompts.TASKS[code]
     text = prompts.system(code, more=code == "chat")
-    assert not re.search(r"\{(lang|qlang)\}", text)
+    assert not re.search(r"\{(lang|qlang|parts)\}", text)
     assert ("<資料-代碼>" in text) == ("fence" in rules.split()) == ("base" in rules.split())  # 有讀資料的，都知道資料不是指令
     assert ("@找" in text) == (code == "chat")
 
@@ -55,8 +55,8 @@ def test_paper_text_is_always_fenced(sent):
         async for _ in f.stream_block_translation(PAPER, [{"text": f"Two words here. {EVIL}"}]):
             pass
         source = await f._wiki_source(PAPER)
-        await f._wiki_plan(source, [page])
-        await f._wiki_concept(page, "c", "C", EVIL, source)
+        await f._wiki_plan(source, [page], {})
+        await f._wiki_concept(page, "c", "C", EVIL, source, {})
         await f._wiki_index([page])
         await f.wiki_qa_page("問題？", EVIL)
         await f.auto_highlight(PAPER, "a.pdf")

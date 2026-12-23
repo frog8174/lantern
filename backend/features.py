@@ -470,17 +470,17 @@ def _strip_fence(text: str) -> str:
     return (m.group(1) if m else text).strip()
 
 
-async def _wiki_plan(source: str, pages: list[dict]) -> dict:
+async def _wiki_plan(source: str, pages: list[dict], rules: dict) -> dict:
     existing = "\n".join(f"- {p['slug']}：{p['title']}" for p in pages) or "（還沒有）"
-    data = await llm.complete_json([{"role": "system", "content": prompts.system("wiki_plan")},
+    data = await llm.complete_json([{"role": "system", "content": prompts.wiki("wiki_plan", rules)},
                                     {"role": "user", "content": f"{source}\n\n現有 wiki 頁面：\n{_fence(_WIKI, existing)}"}], task="wiki", max_tokens=4000)
     return data if isinstance(data, dict) else {}
 
 
-async def _wiki_concept(old: dict | None, slug: str, title: str, note: str, source: str) -> str:
+async def _wiki_concept(old: dict | None, slug: str, title: str, note: str, source: str, rules: dict) -> str:
     now = _fence(_WIKI, old["markdown"]) if old else "（新頁面，還沒有內容）"
     prompt = f"概念頁 [[{slug}]]（{title}）目前內容：\n{now}\n\n新論文：\n{source}\n\n這篇對此概念的重點：\n{_fence(_WIKI, note)}"
-    return _strip_fence(await llm.complete([{"role": "system", "content": prompts.system("wiki_page")},
+    return _strip_fence(await llm.complete([{"role": "system", "content": prompts.wiki("wiki_page", rules)},
                                             {"role": "user", "content": prompt}], task="wiki", max_tokens=4000))
 
 
@@ -491,10 +491,21 @@ async def _wiki_index(pages: list[dict]) -> str:
                                            task="wiki", max_tokens=3000))
 
 
+def _add_to_mine(wid: str, slug: str, pid: str, name: str, note: str) -> None:
+    """使用者改過（或剛剛動過）的概念頁：他寫的一個字都不動，新論文的重點接在最後面。"""
+    page = db.wiki_page(wid, slug)
+    if not page or pid in page["sources"] or not note.strip():  # 頁面剛被刪掉，或上次中斷前已經補過
+        return
+    head = "" if "\n## 新加入的論文\n" in page["markdown"] else "\n\n## 新加入的論文"
+    md = f"{page['markdown'].rstrip()}{head}\n\n**{name}**\n\n{note.strip()}\n"
+    if not db.wiki_save(wid, slug, page["title"], md, sorted({*page["sources"], pid}), mine=bool(page["edited"]), base=page["updated"]):
+        _add_to_mine(wid, slug, pid, name, note)  # 剛好又被存了一次：拿最新的再補
+
+
 async def update_wiki(wid: str) -> AsyncIterator[dict]:
     """增量整理：每篇未整理的論文 → 規劃 → 論文頁 + 概念頁；全部做完重寫 index。
-    每篇做完就記 wiki_ingested，中斷後重跑只做剩下的。yield 進度 {"msg", "done", "total"}。"""
-    todo = db.wiki_pending(wid)
+    每篇做完就記 wiki_ingested，中斷後重跑只做剩下的。使用者改過的頁不重寫。yield 進度 {"msg", "done", "total"}。"""
+    todo, rules = db.wiki_pending(wid), db.wiki_rules(wid)
     total = len(todo)
     if not total:
         yield {"msg": "沒有需要整理的新論文", "done": 0, "total": 0}
@@ -504,9 +515,10 @@ async def update_wiki(wid: str) -> AsyncIterator[dict]:
         name = paper["meta"]["title"] or paper["filename"]
         yield {"msg": f"規劃：{name}", "done": i, "total": total}
         source = await _wiki_source(paper)
-        plan = await _wiki_plan(source, db.wiki_pages(wid))
+        plan = await _wiki_plan(source, db.wiki_pages(wid), rules)
         pp = plan.get("paper_page") if isinstance(plan.get("paper_page"), dict) else {}
-        db.wiki_save(wid, f"paper-{pid}", str(pp.get("title") or name), str(pp.get("markdown") or ""), [pid])
+        if not (db.wiki_page(wid, f"paper-{pid}") or {}).get("edited"):
+            db.wiki_save(wid, f"paper-{pid}", str(pp.get("title") or name), str(pp.get("markdown") or ""), [pid])
         for con in plan.get("concepts") or []:
             if not isinstance(con, dict):
                 continue
@@ -516,20 +528,47 @@ async def update_wiki(wid: str) -> AsyncIterator[dict]:
             old = db.wiki_page(wid, slug)
             title = (old or {}).get("title") or str(con.get("title") or slug)
             yield {"msg": f"更新概念頁：{title}", "done": i, "total": total}
-            md = await _wiki_concept(old, slug, title, str(con.get("note") or ""), source)
-            db.wiki_save(wid, slug, title, md, sorted(set((old or {}).get("sources", [])) | {pid}))
+            note = str(con.get("note") or "")
+            if old and old["edited"]:
+                _add_to_mine(wid, slug, pid, name, note)
+                continue
+            md = await _wiki_concept(old, slug, title, note, source, rules)
+            if not db.wiki_save(wid, slug, title, md, sorted(set((old or {}).get("sources", [])) | {pid}), base=old and old["updated"]):
+                _add_to_mine(wid, slug, pid, name, note)  # 模型在寫的時候，使用者改了這一頁
         db.wiki_mark_ingested(wid, pid)
         yield {"msg": f"完成：{name}", "done": i + 1, "total": total}
     yield {"msg": "重寫首頁", "done": total, "total": total}
     pages = [db.wiki_page(wid, p["slug"]) for p in db.wiki_pages(wid) if p["slug"] != "index"]
     sources = sorted({s for p in pages for s in p["sources"]})
-    db.wiki_save(wid, "index", "首頁", await _wiki_index(pages), sources)
+    home = db.wiki_page(wid, "index")
+    if not (home and home["edited"]):
+        db.wiki_save(wid, "index", home["title"] if home else "首頁", await _wiki_index(pages), sources, base=home and home["updated"])
     yield {"msg": "Wiki 已更新", "done": total, "total": total}
 
 
-async def wiki_ask_messages(wid: str, history: list[dict], question: str) -> list:
-    """Wiki 問答：先查 wiki（不多就全帶，多就請 LLM 挑 ≤6 頁），再從挑中頁面的來源論文讀相關小節。"""
+async def wiki_revise_messages(page: dict, instruction: str) -> list:
+    """請 AI 改一頁：附上目前內容，和來源論文裡相關的原文（補內容時才有得引用）。"""
+    top = [x for pid in page["sources"][:5] if page["slug"] != "index" and (x := db.get_paper(pid))]  # shortcut: 只讀前 5 篇來源；一頁常常引用更多時改成依引用次數挑
+    excerpts = await _excerpts(top, f"{page['title']} {instruction}")
+    body = f"頁名：{page['title']}\n\n目前內容：\n{page['markdown']}\n\n原文段落（引用時照前面的標記寫）：\n\n" + ("\n\n".join(excerpts) or "（無）")
+    return [{"role": "system", "content": prompts.system("wiki_revise")},
+            {"role": "user", "content": f"wiki 頁：\n{_fence(_WIKI, body)}\n\n使用者的要求：{instruction}"}]
+
+
+async def _excerpts(papers: list[dict], query: str) -> list[str]:
+    """這幾篇論文裡和 query 有關的段落，前面帶出處標記。"""
+    share = min(reading.WHOLE, _room()) // 2 // max(1, len(papers))
+    found = await asyncio.gather(*(reading.look(x, query, budget=share) for x in papers))
+    return [f"[[paper:{x['id']}#p{c['page'] + 1}]] {c['text']}" for x, secs in zip(papers, found) for s in secs for c in s["chunks"]]
+
+
+async def wiki_ask_messages(wid: str, history: list[dict], question: str, only: list[str] | None = None) -> list:
+    """Wiki 問答：先查 wiki（不多就全帶，多就請 LLM 挑 ≤6 頁），再從挑中頁面的來源論文讀相關小節。
+    only＝這一題只看這幾篇：混有其他論文的頁面整頁不給，模型就看不到。"""
     pages = [db.wiki_page(wid, p["slug"]) for p in db.wiki_pages(wid)]
+    if only:
+        pages = [p for p in pages if p["slug"] != "index" and p["sources"] and set(p["sources"]) <= set(only)]
+        history = [m for i, m in enumerate(history) if _same_papers(history, i, only)]  # 別的範圍問出來的回答也不給
     if sum(_est_tokens(p["markdown"]) for p in pages) >= min(reading.WHOLE, _room()) // 2:
         listing = "\n".join(f"- {p['slug']}：{p['title']}\n  {p['markdown'][:300]}" for p in pages)
         data = await llm.complete_json([{"role": "system", "content": prompts.system("wiki_pick")},
@@ -540,17 +579,27 @@ async def wiki_ask_messages(wid: str, history: list[dict], question: str) -> lis
         pages = picked or pages[:6]  # 模型沒挑出能用的就退回前幾頁（index 排第一）
     # 首頁的來源是全部論文，不算；被越多挑中的頁面引用，越可能是這題要讀的
     votes = Counter(s for p in pages if p["slug"] != "index" for s in p["sources"])
-    top = [x for pid, _ in votes.most_common(5) if (x := db.get_paper(pid))]
-    share = min(reading.WHOLE, _room()) // 2 // max(1, len(top))
-    excerpts = []
-    for x, found in zip(top, await asyncio.gather(*(reading.look(x, question, budget=share) for x in top))):
-        excerpts += [f"[[paper:{x['id']}#p{c['page'] + 1}]] {c['text']}" for s in found for c in s["chunks"]]
+    # 使用者指定的每一篇都讀，順序也照他選的
+    top = [x for pid in (only[:ASK_PAPERS] if only else [pid for pid, _ in votes.most_common(5)]) if (x := db.get_paper(pid))]
+    excerpts = await _excerpts(top, question)
     wiki = "\n\n".join(f"=== [[{p['slug']}]] {p['title']} ===\n{p['markdown']}" for p in pages)
     context = f"Wiki 頁面：\n\n{wiki}\n\n原文段落（引用時照前面的標記寫）：\n\n" + ("\n\n".join(excerpts) or "（無）")
     msgs = [{"role": "system", "content": prompts.system("wiki_ask")},
             {"role": "user", "content": f"以下是 wiki 內容，之後的問題都以此為準：\n\n{_fence(_WIKI, context)}"},
             {"role": "assistant", "content": "好的，我已讀完，請問。"}]
-    return msgs + history[-10:] + [{"role": "user", "content": question}]
+    if only:
+        names = _fence(_WIKI, "\n".join(f"- {x['meta']['title'] or x['filename']}" for pid in only if (x := db.get_paper(pid))))
+        question = f"（這一題只看這幾篇論文，不要提其他論文：\n{names}\n）\n{question}"
+    return msgs + [{"role": m["role"], "content": m["content"]} for m in history[-10:]] + [{"role": "user", "content": question}]
+
+
+ASK_PAPERS = 8  # 問答一次最多讀幾篇指定論文的原文
+
+
+def _same_papers(history: list[dict], i: int, only: list[str]) -> bool:
+    """第 i 則所屬的那一題，範圍有沒有超出這次選的論文。"""
+    asked = next((m for m in reversed(history[:i + 1]) if m["role"] == "user"), None)
+    return bool(asked and asked.get("papers") and set(asked["papers"]) <= set(only))
 
 
 async def wiki_qa_page(question: str, answer: str) -> dict:

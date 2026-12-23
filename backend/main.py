@@ -41,7 +41,7 @@ import os
 import re
 import shutil
 import time
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, AsyncIterator, Callable, Literal
 
 import secrets
@@ -55,7 +55,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, cite, config, console, crypto, db, features, llm, log, pdf_parse, reading, retrieval, sentalign, settings
+from . import auth, cite, config, console, crypto, db, features, llm, log, pdf_parse, prompts, reading, retrieval, sentalign, settings
 from .pdf_parse import parse_pdf
 
 app = FastAPI(title="Paper Reader")
@@ -345,15 +345,12 @@ def report(body: ReportIn, uid: Uid):
 
 
 class SettingsIn(BaseModel):
-    auto_translate: bool = False  # 上傳後在背景先把整篇對照翻譯跑完
-    auto_wiki: bool = False  # 論文加入 workspace 就在背景更新該 workspace 的 wiki
+    track_reading: bool = True  # 記錄閱讀時間（docs/usage.md）
 
 
 @app.get("/api/me/settings")
 def get_settings(uid: Uid):
-    raw = db.get_settings(uid)
-    return SettingsIn(auto_translate=bool(raw.get("auto_translate", False)),
-                      auto_wiki=bool(raw.get("auto_wiki", False))).model_dump()
+    return SettingsIn(track_reading=db.get_settings(uid).get("track_reading", True)).model_dump()
 
 
 @app.put("/api/me/settings")
@@ -474,6 +471,33 @@ def me_usage(uid: Uid, days: int = 30):
     return db.user_usage_report(uid, max(1, min(days, 365)))
 
 
+# ---------------- 閱讀時間（docs/usage.md）：只記自己的、只給自己看 ----------------
+class ReadSpan(BaseModel):
+    page: int = Field(ge=0, le=5000)
+    tr: bool = False  # 當時有沒有開譯文
+    secs: float = Field(gt=0, le=600)
+
+
+class ReadingIn(BaseModel):
+    paper_id: str
+    day: date  # 使用者當地的日期：半夜讀的算哪一天，由他的時區決定
+    spans: list[ReadSpan] = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/me/reading")
+def add_reading(body: ReadingIn, uid: Uid):
+    p = db.get_paper(body.paper_id)
+    near = abs((body.day - date.today()).days) <= 1  # 時區最多差一天，其他的是亂填或放太久的
+    if p and p["user_id"] == uid and near and db.get_settings(uid).get("track_reading", True):
+        db.add_reading(uid, p["id"], body.day.isoformat(), [(s.page, s.tr, s.secs) for s in body.spans])
+    return {"ok": True}
+
+
+@app.get("/api/me/reading")
+def me_reading(uid: Uid, days: int = 30, today: date | None = None):
+    return db.reading_report(uid, max(1, min(days, 365)), today or date.today())
+
+
 # ---------------- 工具函式 ----------------
 def _paper_or_404(pid: str, uid: str, write: bool = False) -> dict:
     """自己的論文；管理者也能開別人的（docs/admin.md），但 write=True 的路由（改到擁有者看得到的內容）回 403。
@@ -557,7 +581,7 @@ def _duplicate(uid: str, pid: str, path: str, workspace: str | None) -> dict:
 
 
 async def _ingest(uid: str, pid: str, filename: str, path: str, workspace: str | None) -> dict:
-    llm.usage_ctx.set((uid, pid))  # OCR、預翻譯、書目都算這篇
+    llm.usage_ctx.set((uid, pid))  # OCR、書目都算這篇
     with open(path, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
     if dup := db.find_duplicate(uid, sha256=sha):  # 同一個檔案：連解析都不用
@@ -583,11 +607,9 @@ async def _ingest(uid: str, pid: str, filename: str, path: str, workspace: str |
     if workspace:
         db.add_to_workspace(workspace, pid)
         _auto_wiki(uid, workspace)
-    jobs = [_prefetch_bib(pid)] + ([_pretranslate(pid)] if db.get_settings(uid).get("auto_translate") else [])
-    for job in jobs:
-        task = asyncio.create_task(job)
-        _bg_tasks.add(task)  # 留住參考，不然 task 可能被回收
-        task.add_done_callback(_bg_tasks.discard)
+    task = asyncio.create_task(_prefetch_bib(pid))
+    _bg_tasks.add(task)  # 留住參考，不然 task 可能被回收
+    task.add_done_callback(_bg_tasks.discard)
     return {"id": pid, "title": parsed.title, "num_pages": parsed.num_pages, "chunks": n,
             "scanned_pages": len(parsed.scanned_pages), "ocr_pages": len(parsed.ocr_pages),
             "ocr_error": ocr_error, "ocr_enabled": cfg["ocr_enabled"]}
@@ -669,7 +691,7 @@ async def import_url(body: ArxivIn, uid: Uid):
 def papers(uid: Uid, workspace: str | None = None):
     if workspace:
         _ws_or_404(workspace, uid)
-    return [{**p, "translating": p["id"] in _translating, "fetching_bib": p["id"] in _fetching_bib}
+    return [{**p, "fetching_bib": p["id"] in _fetching_bib}
             for p in db.list_papers(uid, workspace)]
 
 
@@ -919,26 +941,6 @@ async def align(pid: str, uid: Uid, body: AlignIn):
 
 
 _bg_tasks: set[asyncio.Task] = set()
-_translating: set[str] = set()  # 背景翻譯中的論文 id（卡片進度圈用）
-
-
-async def _pretranslate(pid: str) -> None:
-    """背景逐頁跑對照翻譯，結果進快取；之後打開那頁就直接顯示。"""
-    # shortcut: 使用者若在背景跑完前打開同一頁，會重複翻一次（多花一點 token）；之後可加 per-page 鎖
-    p = db.get_paper(pid)
-    _translating.add(pid)
-    try:
-        for page in range(p["meta"]["num_pages"]):
-            if not db.get_paper(pid):  # 中途被刪了就停
-                return
-            try:
-                async for _ in _block_translation(p, page):
-                    pass
-            except Exception as e:  # 某頁失敗不影響其他頁；打開那頁時會再試
-                logging.getLogger("lantern.pretranslate").error("%s p.%s: %s: %s", pid, page, type(e).__name__, e,
-                                                                exc_info=True, extra={"task": "translate"})
-    finally:
-        _translating.discard(pid)
 
 
 class ImageIn(BaseModel):
@@ -1332,8 +1334,8 @@ async def _wiki_job(wid: str, uid: str) -> None:
         while True:
             async for step in features.update_wiki(wid):
                 steps.append(step)
-            # 跑的期間又加了論文、且 auto_wiki 仍開著 → 接著再跑一輪
-            if not (db.wiki_pending(wid) and db.get_settings(uid).get("auto_wiki")):
+            # 跑的期間又加了論文、且自動整理仍開著 → 接著再跑一輪
+            if not (db.wiki_pending(wid) and db.wiki_rules(wid).get("auto")):
                 break
     except Exception as e:  # 已整理好的論文已寫入 wiki_ingested，再按一次只做剩下的
         logging.getLogger("lantern.wiki").error("workspace %s: %s: %s", wid, type(e).__name__, e, exc_info=True, extra={"task": "wiki"})
@@ -1354,7 +1356,7 @@ def _start_wiki(wid: str, uid: str) -> list:
 
 
 def _auto_wiki(uid: str, wid: str) -> None:
-    if db.get_settings(uid).get("auto_wiki"):
+    if db.wiki_rules(wid).get("auto"):
         _start_wiki(wid, uid)
 
 
@@ -1371,6 +1373,83 @@ def wiki_page(wid: str, slug: str, uid: Uid):
     if not page:
         raise HTTPException(404, "wiki page not found")
     return page
+
+
+class WikiPageIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    markdown: str = Field(max_length=200_000)
+    base: float  # 讀到這一頁時的 updated
+
+
+@app.put("/api/workspaces/{wid}/wiki/{slug}")
+def put_wiki_page(wid: str, slug: str, uid: Uid, body: WikiPageIn):
+    """使用者改一頁。只改標題不算改內容，之後更新 Wiki 照樣會整理它。"""
+    old = wiki_page(wid, slug, uid)
+    known = {p["id"] for p in db.list_papers(uid, wid)}
+    cited = set(re.findall(r"\[\[paper:([\w-]+)", body.markdown)) & known  # 只收這個 workspace 的論文
+    ok = db.wiki_save(wid, slug, body.title.strip() or old["title"], body.markdown, sorted({*old["sources"], *cited}),
+                      mine=bool(old["edited"]) or body.markdown != old["markdown"], base=body.base)
+    page = db.wiki_page(wid, slug)
+    if not ok:  # 別的分頁或 Wiki 更新先存了：回伺服器那份，讓前端把你寫的留著
+        return JSONResponse(page or {"detail": "這一頁剛被刪掉了"}, status_code=409)
+    return page
+
+
+@app.delete("/api/workspaces/{wid}/wiki/{slug}")
+def delete_wiki_page(wid: str, slug: str, uid: Uid):
+    wiki_page(wid, slug, uid)
+    if slug == "index":
+        raise HTTPException(400, "首頁不能刪")
+    db.wiki_delete(wid, slug)
+    return {"ok": True}
+
+
+@app.get("/api/workspaces/{wid}/wiki/{slug}/versions")
+def wiki_page_versions(wid: str, slug: str, uid: Uid):
+    wiki_page(wid, slug, uid)
+    return db.wiki_versions(wid, slug)
+
+
+@app.post("/api/workspaces/{wid}/wiki/{slug}/versions/{vid}/restore")
+def restore_wiki_page(wid: str, slug: str, vid: int, uid: Uid):
+    """換回以前的內容；換回 AI 寫的那份，之後更新 Wiki 就會再整理這一頁。"""
+    page = wiki_page(wid, slug, uid)
+    v = next((v for v in db.wiki_versions(wid, slug) if v["id"] == vid), None)
+    if not v:
+        raise HTTPException(404, "version not found")
+    db.wiki_save(wid, slug, v["title"], v["markdown"], page["sources"], mine=v["mine"])
+    return db.wiki_page(wid, slug)
+
+
+class ReviseIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=600)
+
+
+@app.post("/api/workspaces/{wid}/wiki/{slug}/revise")
+async def revise_wiki_page(wid: str, slug: str, uid: Uid, body: ReviseIn):
+    """請 AI 改一頁：只回改好的內容，使用者按「採用」才存。"""
+    page = wiki_page(wid, slug, uid)
+    return sse(llm.stream_chat(await features.wiki_revise_messages(page, body.instruction.strip()), task="wiki", max_tokens=6000))
+
+
+class WikiRulesIn(BaseModel):
+    length: Literal["short", "mid", "long"] = "mid"
+    parts: list[Literal["def", "use", "compare", "debate", "limit", "ideas"]] = Field(default_factory=lambda: [*prompts.WIKI_PARTS_DEFAULT], min_length=1)
+    note: str = Field("", max_length=600)
+    auto: bool = False  # 加入論文就在背景更新 Wiki
+
+
+@app.get("/api/workspaces/{wid}/wiki-rules")
+def get_wiki_rules(wid: str, uid: Uid):
+    _ws_or_404(wid, uid)
+    return WikiRulesIn(**db.wiki_rules(wid)).model_dump()
+
+
+@app.put("/api/workspaces/{wid}/wiki-rules")
+def put_wiki_rules(wid: str, uid: Uid, body: WikiRulesIn):
+    _ws_or_404(wid, uid)
+    db.set_wiki_rules(wid, body.model_dump())
+    return body.model_dump()
 
 
 @app.post("/api/workspaces/{wid}/wiki/update")
@@ -1396,6 +1475,7 @@ async def wiki_update(wid: str, uid: Uid):
 
 class AskIn(BaseModel):
     question: str
+    papers: list[str] | None = None  # 只看這幾篇；None＝這個 workspace 的全部
 
 
 class QaIn(BaseModel):
@@ -1408,8 +1488,14 @@ async def wiki_ask(wid: str, uid: Uid, body: AskIn):
     _ws_or_404(wid, uid)
     if not db.wiki_pages(wid):
         raise HTTPException(400, "先按更新 Wiki")
-    msgs = await features.wiki_ask_messages(wid, db.list_wiki_messages(wid), body.question)
-    db.add_wiki_message(wid, "user", body.question)
+    only = None
+    if body.papers is not None:
+        known = {p["id"] for p in db.list_papers(uid, wid)}
+        only = [p for p in dict.fromkeys(body.papers) if p in known]
+        if not only:
+            raise HTTPException(400, "選的論文已經不在這個研究主題裡")
+    msgs = await features.wiki_ask_messages(wid, db.list_wiki_messages(wid), body.question, only)
+    db.add_wiki_message(wid, "user", body.question, only)
     return sse(llm.stream_chat(msgs, task="wiki"), on_done=lambda t: db.add_wiki_message(wid, "assistant", t))
 
 

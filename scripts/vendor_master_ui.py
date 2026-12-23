@@ -5,7 +5,7 @@
     npm pack @master/ui@<版本> && tar xzf master-ui-*.tgz
     python scripts/vendor_master_ui.py package
 
-圖表 behavior 另外複製到 frontend/vendor/。
+behavior 另外複製到 frontend/vendor/。
 元件規則包進 @scope (.mui)：只在 class="mui" 的區塊內生效，閱讀器既有的 .icon / .link / .tabs / .card 不受影響。
 """
 import json
@@ -18,8 +18,8 @@ from pathlib import Path
 COMPONENTS = ["btn", "icon", "input", "select", "check", "segmented", "stat",
               "card", "accordion", "alert", "table", "badge", "chart", "breakdown", "category-stone",
               "switch", "choice", "dialog", "toast-region", "composer", "toolbar"]
-# 圖表的 behavior（ES module，無外部依賴）：用量頁以 import() 載入，只畫線、面積、長條
-BEHAVIORS = ["chart-core.js", "chart-cartesian.js", "toolbar.js"]
+# behavior（ES module，無外部依賴）
+BEHAVIORS = ["toolbar.js"]
 OUT = Path(__file__).resolve().parent.parent / "frontend" / "vendor" / "master-ui.css"
 
 

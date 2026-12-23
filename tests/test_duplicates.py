@@ -61,7 +61,7 @@ def test_list_has_stage_fields(papers, client):
     main._fetching_bib.add(pid)
     try:
         row = next(p for p in client.get("/api/papers").json() if p["id"] == pid)
-        assert row["fetching_bib"] is True and row["translating"] is False
+        assert row["fetching_bib"] is True
     finally:
         main._fetching_bib.discard(pid)
     row = next(p for p in client.get("/api/papers").json() if p["id"] == pid)

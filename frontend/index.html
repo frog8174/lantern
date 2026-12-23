@@ -153,21 +153,30 @@
   <div id="wsPapers" class="cards papers"></div>
   <div id="wsWiki" class="wiki" hidden>
     <nav class="wnav" aria-label="Wiki 頁面">
-      <div class="wupd"><button id="wikiUpdate" class="tool" disabled>更新 Wiki</button><span id="wikiPending" class="muted small"></span></div>
+      <div class="wupd"><button id="wikiUpdate" class="tool" disabled>更新 Wiki</button><button id="wikiHow" class="link small">整理方式</button><span id="wikiPending" class="muted small"></span></div>
       <progress id="wikiBar" hidden></progress>
       <div id="wikiProg" class="small muted" role="status" aria-live="polite"></div>
-      <ul id="wikiList" class="wlist"></ul>
+      <input id="wikiFind" class="wfind" aria-label="篩選 Wiki 頁" placeholder="篩選頁面" hidden>
+      <div id="wikiList" class="wlist"></div>
     </nav>
     <article id="wikiPage" class="wpage"></article>
   </div>
   <!-- Wiki 問答：先查這個 workspace 的 Wiki 再回答 -->
-  <div id="wsAsk" class="ask" hidden>
-    <div class="ahead"><p class="muted">回答會先查這個研究主題的 Wiki，每個說法都標著出處。</p><button id="askClear" class="link small">清空對話</button></div>
+  <div id="wsAsk" class="wiki ask" hidden>
+    <nav class="wnav askfrom" aria-label="依據哪些論文回答">
+      <div class="afhead"><h3 id="askCount" role="status"></h3><span id="askHint" class="ahint">點選可縮小範圍</span><button type="button" id="askAll" class="link small">看全部</button></div>
+      <input id="askFind" class="wfind" aria-label="篩選論文" placeholder="篩選論文" hidden>
+      <ul id="askPapers"></ul>
+    </nav>
+    <div class="amain">
+    <div class="ahead"><button id="askClear" class="link small">清空對話</button></div>
     <div id="askOut"></div>
     <form id="qaForm" class="chatbox askbox">
+      <p id="askScope" class="ascope" role="status"></p>
       <textarea id="qaInput" rows="2" aria-label="問這個研究主題的 Wiki" title="Enter 送出，Shift 或 Ctrl+Enter 換行" placeholder="問一個跨論文的問題"></textarea>
       <button class="icon send" title="送出" aria-label="送出"><svg><use href="#i-send"/></svg></button>
     </form>
+    </div>
   </div>
 </div></section>
 
@@ -178,6 +187,21 @@
   <div class="dialog-body"><ul id="addList" class="list"></ul></div>
 </dialog></div>
 
+<!-- Wiki 的整理方式：每個研究主題各自設定 -->
+<div class="mui"><dialog id="howDlg" class="dialog" closedby="any" aria-labelledby="howHead" style="--dialog-width: 520px"><form id="howForm" method="dialog">
+  <header class="dialog-header"><h2 class="dialog-title" id="howHead">Wiki 整理方式</h2><p class="dialog-description">只影響這個研究主題，之後整理新論文時套用。已經寫好的頁可以按「請 AI 改」。</p></header>
+  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="howClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
+  <div class="dialog-body how">
+    <fieldset><legend>寫多細</legend><div class="seg" id="howLen"><button type="button" data-v="short" aria-pressed="false">精簡</button><button type="button" data-v="mid" aria-pressed="true">標準</button><button type="button" data-v="long" aria-pressed="false">詳細</button></div></fieldset>
+    <fieldset><legend>概念頁要有的段落</legend><div class="howparts" id="howParts">
+      <label><input type="checkbox" value="def"> 定義</label><label><input type="checkbox" value="use"> 各論文怎麼用</label><label><input type="checkbox" value="compare"> 比較</label><label><input type="checkbox" value="debate"> 爭議</label><label><input type="checkbox" value="limit"> 限制</label><label><input type="checkbox" value="ideas"> 可以做的題目</label></div></fieldset>
+    <label class="field">其他要求<textarea id="howNote" class="input" rows="3" maxlength="600" placeholder="例如：以育種的角度寫；每個方法都附上資料集大小"></textarea></label>
+    <label class="choice"><span class="choice-body"><span class="choice-title">加入論文後自動整理</span><span class="choice-description">每篇約多花 8 到 10 分鐘的模型時間。你改過的頁不會被蓋掉。</span></span><input type="checkbox" role="switch" class="switch" id="howAuto"></label>
+  </div>
+  <footer class="dialog-footer"><p class="err small" id="howMsg" role="alert"></p><button type="button" class="btn" id="howCancel">取消</button><button class="btn btn-primary">儲存</button></footer>
+</form></dialog></div>
+<div id="srcTip" class="srctip" role="tooltip" hidden></div>
+
 <!-- 論文卡的「引用」：四種格式各自複製 -->
 <div class="mui"><dialog id="citeDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="citeHead">
   <header class="dialog-header"><h2 class="dialog-title" id="citeHead">複製引用</h2><p id="citePaper" class="dialog-description"></p></header>
@@ -185,12 +209,24 @@
   <div id="citeBody" class="dialog-body" aria-live="polite"></div>
 </dialog></div>
 
-<!-- 使用者設定 -->
-<div class="mui"><dialog id="setDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="setHead" style="--dialog-width: 680px">
-  <header class="dialog-header"><h2 class="dialog-title" id="setHead">設定</h2></header>
+<!-- 使用者設定：同一個視窗裡換頁（data-v），左上角返回 -->
+<div class="mui"><dialog id="setDlg" class="dialog dialog-lg uset" closedby="any" aria-labelledby="setHead" data-view="home">
+  <header class="dialog-header"><button type="button" id="setBack" class="uback" hidden><svg aria-hidden="true"><use href="#i-back"/></svg>設定</button><h2 class="dialog-title" id="setHead">設定</h2>
+    <div class="seg uspan" id="statDays" role="group" aria-label="期間" hidden><button type="button" data-d="7" aria-pressed="false">7 天</button><button type="button" data-d="30" aria-pressed="true">30 天</button><button type="button" data-d="90" aria-pressed="false">90 天</button></div></header>
   <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="setClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
   <datalist id="langList"><option value="繁體中文（台灣用語）"><option value="English"><option value="日本語"><option value="简体中文"></datalist>
   <div class="dialog-body set-body">
+    <div data-v="home">
+      <button type="button" class="ustrip" data-go="stats"><span class="uweek" id="uWeek" aria-hidden="true"></span><span class="ulead"><b id="uLead">閱讀與用量</b><small id="uSub">看讀了多久、用了多少 API</small></span><svg class="ugo" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <ul class="ulist">
+        <li><button type="button" data-go="llm"><span>AI 模型與金鑰</span><small id="uLlm"></small><svg class="ugo" aria-hidden="true"><use href="#i-back"/></svg></button></li>
+        <li><label><span>記錄閱讀時間</span><small>只有你看得到；關掉後不再記</small><input type="checkbox" role="switch" class="switch" id="setTrack" checked></label></li>
+        <li id="uPwRow" hidden><button type="button" data-go="pw"><span>修改密碼</span><small></small><svg class="ugo" aria-hidden="true"><use href="#i-back"/></svg></button></li>
+        <li><button type="button" id="btnReport"><span>回報問題</span><small></small><svg class="ugo" aria-hidden="true"><use href="#i-back"/></svg></button></li>
+      </ul>
+    </div>
+    <div data-v="stats" id="statsView" hidden aria-live="polite"></div>
+    <div data-v="llm" hidden>
     <section id="setLlmLocal" class="setsec" hidden>
       <h3>AI 模型與 API 金鑰</h3>
       <p class="muted small">模型、金鑰與回答語言統一在管理後台設定。</p>
@@ -238,35 +274,18 @@
       <div id="setLlmTestOut" class="testout con-scroll"></div>
     </section>
 
-    <section class="setsec">
-      <h3>閱讀自動化</h3>
-      <div class="set-choices">
-        <label class="choice"><span class="choice-body"><span class="choice-title">上傳後先在背景把整篇對照翻譯跑完</span>
-          <span class="choice-description">打開論文時譯文已經備好；每篇論文會多花一次整篇翻譯的 token。</span></span>
-          <input type="checkbox" role="switch" class="switch" id="setAutoTranslate"></label>
-        <label class="choice"><span class="choice-body"><span class="choice-title">論文加入研究主題就自動更新 Wiki</span>
-          <span class="choice-description">不必再到 Wiki 分頁按「更新 Wiki」；每加一篇會多花一次整理 Wiki 的 token。</span></span>
-          <input type="checkbox" role="switch" class="switch" id="setAutoWiki"></label>
-      </div>
-    </section>
+    </div>
+    <div data-v="pw" hidden>
 
-    <div id="setPwSec" class="accordion setsec" hidden>
-      <details class="accordion-item">
-        <summary class="accordion-trigger">修改密碼<svg class="icon accordion-chevron" aria-hidden="true"><use href="#i-chevron-down-16"/></svg></summary>
-        <div class="accordion-content">
+    <div id="setPwSec" class="setsec" hidden>
           <div class="con-form">
             <label class="field">目前密碼<input id="pwOld" class="input" type="password" autocomplete="current-password"></label>
             <label class="field">新密碼（至少 8 碼）<input id="pwNew" class="input" type="password" autocomplete="new-password" minlength="8"></label>
           </div>
           <div class="factions"><button type="button" id="btnPwSave" class="btn btn-primary">更新密碼</button><span id="pwMsg" class="small muted" role="status"></span></div>
-        </div>
-      </details>
+    </div>
     </div>
   </div>
-  <footer class="dialog-footer set-foot">
-    <button type="button" id="btnMyUsage" class="btn btn-quiet btn-sm">我的 API 用量</button>
-    <button type="button" id="btnReport" class="btn btn-quiet btn-sm">回報問題</button>
-  </footer>
 </dialog></div>
 
 <!-- 回報問題：寫進 events（level=REPORT），管理者在後台「問題」看（docs/admin.md） -->
@@ -279,17 +298,6 @@
   </form>
 </dialog></div>
 
-<!-- 我的 API 用量；全站的在後台（docs/usage.md） -->
-<div class="mui"><dialog id="usageDlg" class="dialog dialog-lg" closedby="any" aria-labelledby="usageHead" style="--dialog-width: 720px">
-  <header class="dialog-header"><h2 class="dialog-title" id="usageHead">我的 API 用量</h2></header>
-  <button type="button" class="btn btn-quiet btn-square btn-sm dialog-close" id="usageClose" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button>
-  <div class="dialog-body">
-    <div class="con-filters usagefilters">
-      <select id="usageDays" class="select select-sm" aria-label="期間"><option value="1">最近 24 小時</option><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option></select>
-    </div>
-    <div id="usageBody" class="con-report con-scroll" aria-live="polite"></div>
-  </div>
-</dialog></div>
 
 <main>
   <!-- 左欄只放「這篇」：大綱在上，下面是同研究主題的其他論文 -->
@@ -431,7 +439,7 @@
         <div class="nbbody">
           <nav id="nbOutline" class="nboutline" aria-label="筆記大綱"></nav>
           <div class="nbsheet" id="nbSheet">
-            <div id="nbEditor"></div>
+            <div id="nbEditor" class="cmdoc"></div>
             <textarea id="nbText" class="nbtext" aria-label="這篇論文的筆記（Markdown）" spellcheck="false"
               placeholder="寫下你對這篇的想法…支援 Markdown 與 $公式$。&#10;在 PDF 選字按「引用」（Q），或在「標註」分頁按「引用」，會把原文和可點回的連結放進來。"></textarea>
             <button id="nbSeed" class="link small" hidden>依這篇的標註，請 AI 擬一份初稿</button>

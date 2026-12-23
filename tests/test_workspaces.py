@@ -102,20 +102,9 @@ def test_upload_into_workspace(client, bob, pdfs, allow_duplicates):
     client.delete(f"/api/workspaces/{w['id']}")
 
 
-def test_auto_translate_setting(client, pdfs, allow_duplicates):
-    import time
-    from backend import db
-    assert client.get("/api/me/settings").json() == {"auto_translate": False, "auto_wiki": False}
-    assert client.put("/api/me/settings", json={"auto_translate": True}).json() == {"auto_translate": True, "auto_wiki": False}
-    try:
-        pid = client.post("/api/papers", files={"file": ("n.pdf", pdfs["numeric"].read_bytes(), "application/pdf")}).json()["id"]
-        for _ in range(100):  # 背景任務在 app 的事件迴圈裡跑
-            if db.cache_get(pid, "block_translation", "0"):
-                break
-            time.sleep(0.1)
-        assert any(b.get("tr") for b in db.cache_get(pid, "block_translation", "0"))
-        row = next(p for p in client.get("/api/papers").json() if p["id"] == pid)
-        assert row["tr_done"] >= 1 and row["tr_total"] >= row["tr_done"] and "translating" in row
-        client.delete(f"/api/papers/{pid}")
-    finally:
-        client.put("/api/me/settings", json={"auto_translate": False})
+def test_upload_does_not_translate_ahead(client, pdfs, allow_duplicates):
+    """整篇自動翻譯拿掉了：翻到哪頁才翻哪頁，沒讀的頁不花 token。"""
+    pid = client.post("/api/papers", files={"file": ("n.pdf", pdfs["numeric"].read_bytes(), "application/pdf")}).json()["id"]
+    row = next(p for p in client.get("/api/papers").json() if p["id"] == pid)
+    assert row["tr_done"] == 0 and row["tr_total"] >= 1
+    client.delete(f"/api/papers/{pid}")

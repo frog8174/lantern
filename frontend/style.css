@@ -604,24 +604,24 @@ input[type="checkbox"]:where(:not(.checkbox, .switch)) { accent-color: var(--ink
 #nbCount { flex: none; font-variant-numeric: tabular-nums; }
 /* CodeMirror：紙上的文楷，標記淡成 --ink-3，游標不在的行藏起來 */
 #nbEditor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-#nbEditor .cm-editor { flex: 1; background: none; color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.9; }
-#nbEditor .cm-editor.cm-focused { outline: none; }
-#nbEditor .cm-scroller { font-family: inherit; line-height: inherit; overflow: visible; }
-#nbEditor .cm-content { padding: 0; min-height: 40vh; caret-color: var(--ink); }
-#nbEditor .cm-line { padding: 0; }
-#nbEditor .cm-placeholder { color: var(--ink-3); white-space: pre-wrap; }
-#nbEditor .cm-line.cm-h { font-family: var(--font-head); font-weight: 600; line-height: 1.45; padding-top: .6em; }
-#nbEditor .cm-line.cm-h1 { font-size: 25px; } #nbEditor .cm-line.cm-h2 { font-size: 20px; } #nbEditor .cm-line.cm-h3 { font-size: 16px; }
-#nbEditor .cm-line.cm-bq { border-left: 3px solid var(--rule-strong); padding-left: 16px; color: var(--ink-2); }
-#nbEditor .cm-line.cm-fence { background: var(--leaf); padding: 0 8px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
-#nbEditor .cm-lm { color: var(--ink-2); font-weight: 700; }
-#nbEditor .cm-mathsrc { background: var(--leaf); border-radius: 3px; }
-#nbEditor .cm-mathblock { text-align: center; padding: .3em 0; overflow-x: auto; }
-#nbEditor .cm-tooltip { background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-float); }
-#nbEditor .cm-tooltip-autocomplete ul { font-family: var(--font-tool); font-size: 14px; }
-#nbEditor .cm-tooltip-autocomplete ul li { padding: 3px 8px; }
-#nbEditor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--lamp-fill); color: var(--ink); }
-#nbEditor .cm-completionDetail { color: var(--ink-2); font-style: normal; margin-left: .8em; }
+.cmdoc .cm-editor { flex: 1; background: none; color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.9; }
+.cmdoc .cm-editor.cm-focused { outline: none; }
+.cmdoc .cm-scroller { font-family: inherit; line-height: inherit; overflow: visible; }
+.cmdoc .cm-content { padding: 0; min-height: 40vh; caret-color: var(--ink); }
+.cmdoc .cm-line { padding: 0; }
+.cmdoc .cm-placeholder { color: var(--ink-3); white-space: pre-wrap; }
+.cmdoc .cm-line.cm-h { font-family: var(--font-head); font-weight: 600; line-height: 1.45; padding-top: .6em; }
+.cmdoc .cm-line.cm-h1 { font-size: 25px; } .cmdoc .cm-line.cm-h2 { font-size: 20px; } .cmdoc .cm-line.cm-h3 { font-size: 16px; }
+.cmdoc .cm-line.cm-bq { border-left: 3px solid var(--rule-strong); padding-left: 16px; color: var(--ink-2); }
+.cmdoc .cm-line.cm-fence { background: var(--leaf); padding: 0 8px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+.cmdoc .cm-lm { color: var(--ink-2); font-weight: 700; }
+.cmdoc .cm-mathsrc { background: var(--leaf); border-radius: 3px; }
+.cmdoc .cm-mathblock { text-align: center; padding: .3em 0; overflow-x: auto; }
+.cmdoc .cm-tooltip { background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-float); }
+.cmdoc .cm-tooltip-autocomplete ul { font-family: var(--font-tool); font-size: 14px; }
+.cmdoc .cm-tooltip-autocomplete ul li { padding: 3px 8px; }
+.cmdoc .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--lamp-fill); color: var(--ink); }
+.cmdoc .cm-completionDetail { color: var(--ink-2); font-style: normal; margin-left: .8em; }
 /* 展開書寫：筆記拿畫面不到一半，論文頁仍有足夠寬度；大綱是半透明的小卡，浮在紙面右上角，不佔版面 */
 @media (min-width: 700px) {
   main.nbwide { --pw: min(var(--nb-w, min(46vw, 820px)), 80vw); }  /* 可拖曳左緣調寬（--nb-w） */
@@ -650,7 +650,7 @@ input[type="checkbox"]:where(:not(.checkbox, .switch)) { accent-color: var(--ink
   main.nbwide .nboutline:not(:hover):not(:focus-within) .lv3::after { width: 7px; }
 
   main.nbwide .nbsheet { padding: 36px 44px 96px; min-height: 72vh; }
-  main.nbwide #nbEditor .cm-editor, main.nbwide .nbtext { font-size: 16px; }
+  main.nbwide .cmdoc .cm-editor, main.nbwide .nbtext { font-size: 16px; }
   .nboutline ul { list-style: none; margin: 0; padding: 0; }
   .nboutline button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 3px 6px; color: #5E594F;
     font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -1066,7 +1066,6 @@ button[data-armed] { color: var(--seal); }
 .card .cdel[data-armed]:hover { color: var(--seal); background: var(--panel); }
 /* 就地輸入框（取代 prompt()）：暫時站在按鈕的位置 */
 .inline-in { min-height: var(--tap); min-width: 0; width: 18em; max-width: 100%; font-family: var(--font-tool); font-size: 14px; }
-#usageDlg .con-filters { margin-bottom: 12px; }
 #reportText { resize: vertical; }
 .row b { font-family: var(--font-head); font-weight: 600; font-size: 20px; }
 #addList { margin-top: 8px; max-height: calc(70vh - 70px); overflow-y: auto; }
@@ -1254,23 +1253,14 @@ sis-push canvas { display: block; width: 100%; height: 100%; }
 /* 設定與個人用量（.mui）：元件外觀來自 Master UI，這裡只排版。後台是獨立頁面，樣式在 console/console.css */
 /* Master UI 的 card 讓各部分依內容收縮（align-items: start）；各部分與表單格線撐滿整張卡 */
 .mui .card > *, .con-form { inline-size: 100%; min-inline-size: 0; }
-.con-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; }
 .con-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 16px; align-items: start; }
-.con-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .con-scroll { overflow-x: auto; }
 .con-scroll:empty { display: none; }
-.con-report h3 { margin: 18px 0 6px; font-size: 15px; }
-.con-report > :first-child { margin-top: 0; }
-/* 我的用量：模型用墨色深淺分，不用彩虹色（design.md：顏色要有意思才用） */
-.usage-chart { --chart-height: 220px; --color-category-blue-mark: color-mix(in oklab, var(--ink) 88%, var(--panel)); --color-category-orange-mark: color-mix(in oklab, var(--ink) 58%, var(--panel));
-  --color-category-teal-mark: color-mix(in oklab, var(--ink) 38%, var(--panel)); --color-category-violet-mark: color-mix(in oklab, var(--ink) 24%, var(--panel)); --color-category-amber-mark: color-mix(in oklab, var(--ink) 16%, var(--panel)); }
 /* 主介面裡零星用到的 Master UI 元件：只排位置 */
 .llm-hint { max-width: 760px; margin: 24px 0 0; }
 .set-choices { display: grid; gap: 8px; margin-top: 10px; }
 /* 表單包住整個對話框內容時，讓標題、內文、按鈕列仍是對話框的直接排版單位 */
 #reportForm { display: contents; }
-.con-report .table { white-space: nowrap; }
-.usage-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 24px; }
 .badge:where(:not(.mui *)) { display: inline-block; padding: 1px 7px; font-size: 12px; border-radius: 999px; border: 1px solid var(--rule-strong); color: var(--ink-2); }
 .badge.on:where(:not(.mui *)) { border-color: var(--lamp); background: var(--lamp-fill); color: var(--ink); }
 
@@ -1353,3 +1343,114 @@ sis-push canvas { display: block; width: 100%; height: 100%; }
   .lticks i { height: 2px; border-radius: 1px; background: var(--rule-strong); } .lticks i.cur { background: var(--lamp); }
 }
 @media (max-width: 699px) { .gist:not(.open) .lead { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } }  /* 手機的面板矮：多留一點給對話 */
+
+/* ───────── 引用：內文只留上標號碼，頁尾列出處 ───────── */
+.wcite { all: unset; cursor: pointer; font: 400 14px/1 var(--font-tool); font-variant-numeric: tabular-nums; color: var(--ink-3); border-bottom: 1px dotted var(--rule-strong); margin: 0 2px; }
+.wcite:hover, .wcite:focus-visible { color: var(--ink); border-bottom-color: currentColor; background: none; }
+.wnum { all: unset; position: relative; cursor: pointer; font: 400 12px/1 var(--font-tool); font-variant-numeric: tabular-nums; vertical-align: super; color: var(--ink-3); padding: 0 1px 0 2px; }
+.wnum.more::before { content: ","; margin-right: 2px; }
+.wnum::after { content: ""; position: absolute; inset: -8px -5px; }  /* 字很小，按得到的範圍不能小 */
+.wnum:hover, .wnum:focus-visible { color: var(--ink); background: none; text-decoration: underline; text-underline-offset: 3px; }
+.wonly { margin: 6px 0 20px !important; font: 400 14px/20px var(--font-tool) !important; color: var(--ink-3); } .wonly .wnum { font-size: 14px; vertical-align: baseline; }
+.wnum:focus-visible, .wcite:focus-visible, .spage:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; border-radius: 2px; }
+.srcs { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--rule); font-family: var(--font-tool); }
+.srcs h4 { margin: 0 0 4px; font: 500 14px/20px var(--font-tool); color: var(--ink-2); }
+.srcs ol { margin: 0; padding-left: 24px; } .srcs li { font-size: 14px; line-height: 24px; color: var(--ink-3); padding-left: 4px; }
+.srcs li::marker { font-variant-numeric: tabular-nums; }
+.srcs .st { color: var(--ink-2); font-family: var(--font-head); } .srcs .sp { white-space: normal; }
+.spage { all: unset; cursor: pointer; font: 400 14px/24px var(--font-tool); font-variant-numeric: tabular-nums; color: var(--ink-3); margin-left: 8px; } .spage:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.srctip { position: fixed; z-index: 60; max-width: 320px; padding: 8px 12px; background: var(--panel); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--radius); box-shadow: var(--shadow-float); }
+.srctip b { display: block; font: 600 14px/20px var(--font-head); } .srctip .spage { margin: 4px 12px 0 0; color: var(--ink-2); }
+
+/* ───────── Wiki ───────── */
+.wupd { gap: 4px 12px; } .wupd span:empty { display: none; }
+.wfind { width: 100%; min-height: 36px; }
+.wlist { border: 0; margin: 0; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: thin; }
+.wlist ul { list-style: none; margin: 0; padding: 0; } .wlist h3 { display: flex; justify-content: space-between; margin: 16px 0 4px; padding: 0 8px 0 12px; font-size: 14px; font-weight: 500; color: var(--ink-2); } .wlist h3 span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.witem { min-height: 36px; padding-block: 7px; font-size: 14px; } .witem.home { font-size: 16px; } .wlist li:first-child:has(.home) { border: 0; margin: 0; }
+.wed { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--ink-3); vertical-align: middle; }
+.whead { display: flex; align-items: flex-start; gap: 24px; margin-bottom: 8px; } .whead .wtitle { flex: 1; min-width: 0; max-width: none; margin: 0; font-size: clamp(25px, 3vw, 33px); line-height: 1.25; }
+/* 動作放在紙的右上角空白處，標題可以用整行；編輯時跟著捲動，隨時按得到儲存 */
+.wpage { position: relative; } .wpage > .whead .wtools { position: absolute; top: 16px; right: 24px; } .wpage.editing { display: flex; flex-direction: column; } .wpage.editing > .whead { display: contents; } .wpage.editing > .whead .wtools { order: -1; position: sticky; top: 8px; right: auto; z-index: 3; align-self: flex-end; margin: -48px -32px 12px 0; padding: 4px; background: var(--sheet); border-radius: var(--radius-sm); }
+.wbody.md > h2:first-child { border: 0; padding-top: 0; margin-top: 16px; } .diffing .wbody .md { font: inherit; }
+.wtools { display: flex; align-items: center; gap: 4px; flex: none; } .wtools button:not(.menu button) { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-color: transparent; background: none; color: var(--ink-2); font-size: 14px; }
+.wtools button:not(.menu button):hover { background: var(--leaf); color: var(--ink); } .wtools button.primary:not(.menu button), .waiform .primary, .waibar .primary { background: var(--ink); color: var(--sheet); border-color: var(--ink); } .wtools button.primary:not(.menu button):hover { background: var(--ink); color: var(--sheet); }
+.wtools svg { width: 16px; height: 16px; } .wtools summary { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: var(--ink-2); }
+.wtools .menu { background: var(--sheet); } .wtools .menu button { color: var(--ink); }  /* 選單在紙上：深色主題時面板是黑的、字也是黑的 */
+input.wtitle { border: 0; border-bottom: 1px solid var(--rule-strong); border-radius: 0; background: none; padding: 0 0 4px; font-weight: 600; color: var(--ink); }
+.whint { margin: 0 0 16px; font-size: 14px; color: var(--ink-3); }
+.cmdoc.wbody { max-width: none; } .wpage.editing .cm-content { min-height: 50vh; }
+.waiwait { display: flex; align-items: center; gap: 12px; } .waibar select { min-height: 36px; margin-left: 8px; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--radius-sm); }
+.waiform, .waibar, .waiwait { margin: 8px 0 24px; padding: 12px; background: var(--leaf); border-radius: var(--radius-sm); font-size: 14px; }
+.waichips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; } .waichips button { min-height: 32px; padding: 0 12px; border-radius: 16px; background: var(--sheet); border-color: var(--rule); color: var(--ink); font-size: 14px; }
+.wairow { display: flex; gap: 8px; align-items: center; } .wairow input { flex: 1; min-width: 0; min-height: 40px; background: var(--sheet); color: var(--ink); border-color: var(--rule-strong); } .wairow .primary, .waibar button { min-height: 36px; padding: 0 14px; font-size: 14px; } .wairow .primary { min-height: 40px; }
+.diffing #wikiAsk { position: sticky; top: 8px; z-index: 3; } .waibar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; box-shadow: var(--shadow-page); } .waibar > span:last-child { display: flex; gap: 8px; } .waibar button:not(.primary) { background: var(--sheet); color: var(--ink); border-color: var(--rule-strong); }
+.df { border-left: 3px solid transparent; margin: 4px -16px; padding: 1px 13px; } .df.del { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--rule-strong); border-left-color: var(--rule-strong); } .df.del .katex, .df.del table { opacity: .5; }
+.df.ins { background: rgba(232, 184, 92, .16); border-left-color: var(--lamp); }
+.how { padding-top: 12px; } .how .choice { margin-bottom: 20px; } .how fieldset { border: 0; margin: 0 0 20px; padding: 0; } .how legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
+.howparts { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; } .howparts label { display: flex; align-items: center; gap: 6px; font-size: 14px; } .how .field { margin-bottom: 20px; }
+
+/* ───────── 問答：左邊選論文，右邊對話 ───────── */
+.ask.wiki { margin-top: 24px; } .askfrom { gap: 8px; }
+.afhead { display: flex; align-items: baseline; justify-content: space-between; min-height: 28px; padding: 0 8px 0 12px; } .afhead h3 { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+#askPapers { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: thin; }
+#askPapers button { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 8px 8px 8px 9px; border: 0; border-left: 3px solid transparent; border-radius: 0; background: none; text-align: left; color: var(--ink-2); }
+#askPapers button:hover { background: var(--leaf); color: var(--ink); }
+#askPapers img { width: 36px; height: 48px; object-fit: cover; object-position: top; background: var(--sheet); border-radius: 1px; box-shadow: 0 0 0 1px var(--rule), var(--shadow-page); }
+#askPapers b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 400 14px/20px var(--font-head); } #askPapers small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+#askPapers svg { position: absolute; left: 19px; top: 50%; translate: 0 -50%; width: 16px; height: 16px; color: var(--sheet-ink); opacity: 0; } #askPapers button:is(:hover, :focus-visible) svg { opacity: 1; } #askPapers button[aria-pressed="true"]:is(:hover, :focus-visible) img { opacity: .35; }
+.ahint { font-size: 12px; color: var(--ink-3); }
+/* 點過之後：選到的照著燈（和 Wiki 目前這一頁同一種標示），沒選到的退到暗處 */
+#askPapers button[aria-pressed="true"] { border-left-color: var(--lamp); background: var(--panel); color: var(--ink); }
+#askPapers.some button[aria-pressed="false"] img { opacity: .45; } #askPapers.some button[aria-pressed="false"]:not(:hover) b { color: var(--ink-3); }
+.amain { min-width: 0; max-width: 820px; } .amain .ahead { justify-content: flex-end; min-height: 28px; }
+.amain .qa.user { margin: 16px 0 12px; font-size: 20px; line-height: 1.6; flex-wrap: wrap; } .qfrom { flex-basis: 100%; margin: -4px 0 12px 32px; font: 400 14px/20px var(--font-tool); color: var(--ink-2); }
+.amain .qitem + .qitem { border-top: 1px solid var(--rule); } .amain .qitem:not([open]) > summary { font-size: 16px; font-weight: 400; margin: 8px 0; opacity: 1; color: var(--ink-2); }
+.amain .askbox { flex-wrap: wrap; margin-inline: -24px; padding-inline: 24px; box-shadow: 0 56px 0 var(--desk), 0 112px 0 var(--desk), 0 168px 0 var(--desk); } .ascope { flex-basis: 100%; margin: 0 0 2px; font-size: 14px; color: var(--ink-2); } .ascope .link { margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
+.qbody.wbody.md h2 { font-size: 20px; border: 0; padding: 0; margin: 1.4em 0 .4em; } .qbody.wbody.md h3 { font-size: 16px; }
+
+/* ───────── 個人設定：一個視窗，裡面換頁 ───────── */
+.uset { --dialog-width: 560px; --tk: #2F86BF; --t0: color-mix(in srgb, var(--ink) 7%, var(--panel)); --t1: #EBCF98; --t2: #D8A64B; --t3: #B47A18; --t4: #7A500A; }
+.uset [data-v="llm"] > .setsec:first-child { border: 0; padding-top: 0; margin-top: 0; } .uset [data-v="llm"] > .setsec:first-child > h3 { display: none; }
+.uset[data-view="stats"] { --dialog-width: 960px; } .uset[data-view="llm"] { --dialog-width: 680px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .uset { --tk: #6FB4E2; --t1: #5A4420; --t2: #8C6728; --t3: #C48F35; --t4: #F0C063; } } :root[data-theme="dark"] .uset { --tk: #6FB4E2; --t1: #5A4420; --t2: #8C6728; --t3: #C48F35; --t4: #F0C063; }
+.uset .dialog-header { display: flex; align-items: center; gap: 12px; padding-right: 56px; } .uset .uspan { margin-left: auto; }
+.uback { display: inline-flex; align-items: center; gap: 2px; min-height: 36px; margin-left: -8px; padding: 0 10px 0 4px; border: 0; background: none; color: var(--ink-2); font-size: 14px; border-radius: var(--radius-sm); } .uback:hover { background: var(--leaf); color: var(--ink); } .uback svg { width: 18px; height: 18px; }
+.uback:not([hidden]) + h2 { padding-left: 12px; border-left: 1px solid var(--rule); }
+.ugo { width: 16px; height: 16px; rotate: 180deg; color: var(--ink-3); flex: none; }
+.ustrip { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; width: 100%; padding: 16px; margin-bottom: 8px; text-align: left; background: var(--leaf); border-color: transparent; border-radius: var(--radius); } .ustrip:hover { border-color: var(--rule-strong); }
+.uweek { display: grid; grid-template-columns: repeat(7, 14px); gap: 4px; min-width: 122px; } .uweek i { height: 14px; border-radius: 3px; }
+.ulead b { display: block; font-size: 16px; font-weight: 500; } .ulead small, .ulist small { font-size: 14px; color: var(--ink-2); }
+.ulist { list-style: none; margin: 0; padding: 0; } .ulist li + li { border-top: 1px solid var(--rule); }
+.ulist :is(button, label) { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 0 16px; border: 0; border-radius: 0; background: none; font-size: 14px; text-align: left; cursor: pointer; } .ulist button:hover { background: var(--leaf); } .ulist small { justify-self: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+:is(.uweek, .hgrid, .ukey) i { background: var(--t0); } i.lv1 { background: var(--t1) !important; } i.lv2 { background: var(--t2) !important; } i.lv3 { background: var(--t3) !important; } i.lv4 { background: var(--t4) !important; }
+/* 版面和後台一樣用細線分格，不用一張張卡片；時間一律燈光色，API 一律藍色 */
+#statsView h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--ink); } #statsView h4 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.unote { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink-2); }
+.ucells { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 304px; border-bottom: 1px solid var(--rule); } .ucells section { padding: 8px 24px 20px; } .ucells section + section { border-left: 1px solid var(--rule); } .ucells section:first-child { padding-left: 0; } .ucells section:last-child { padding-right: 0; }
+.ucells h3, .uwhere h3 + .unote { color: var(--ink-2) !important; }
+.ubig { margin: 6px 0 8px; line-height: 40px; white-space: nowrap; } .ubig b { font: 500 34px/40px var(--font-tool); letter-spacing: -.02em; } .ubig i { font-style: normal; font-size: 14px; color: var(--ink-2); margin: 0 6px 0 4px; }
+.ucmp { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); } .ucmp dd { margin: 0; font-variant-numeric: tabular-nums; } .ucmp dd i { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--t3); } .ucmp dt:nth-of-type(1) + dd i { background: var(--rule-strong); }
+.uweekbig { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; list-style: none; margin: 0 0 8px; padding: 0; max-width: 252px; font-size: 12px; line-height: 16px; color: var(--ink-2); text-align: center; } .uweekbig i { display: block; height: 26px; margin-bottom: 4px; border-radius: 5px; background: var(--t0); } .uweekbig i.on { background: var(--t3); }
+.urow { display: grid; grid-template-columns: minmax(0, 1fr) 304px; border-bottom: 1px solid var(--rule); } .uheat { padding: 20px 24px 16px 0; } .uwhere { padding: 20px 0 16px 24px; border-left: 1px solid var(--rule); }
+.uheat header, .uapi header { display: flex; justify-content: space-between; gap: 16px; } .uheat header button { width: 32px; height: 32px; padding: 0; justify-content: center; } .uheat header button:disabled { opacity: .3; } #heatNext svg { rotate: 180deg; }
+.hgrid { display: grid; grid-template-columns: 20px repeat(30, minmax(0, 1fr)); grid-template-rows: 20px repeat(7, auto); gap: 3px; margin-top: 12px; } .hgrid i { aspect-ratio: 1; border-radius: 3px; } .hgrid i.no { background: none; } .hgrid i:hover { outline: 1px solid var(--ink-2); }
+.hgrid span { grid-row: 1; white-space: nowrap; width: 0; font-size: 12px; line-height: 16px; color: var(--ink-2); } .hgrid b { grid-column: 1; align-self: center; font-size: 12px; font-weight: 400; line-height: 1; color: var(--ink-2); }
+.ukey { display: flex; justify-content: flex-end; align-items: center; gap: 3px; margin: 12px 0 0; font-size: 12px; color: var(--ink-2); } .ukey i { width: 12px; height: 12px; border-radius: 3px; } .ukey span:first-child { margin-right: 4px; } .ukey span:last-child { margin-left: 4px; }
+.udonut { display: block; width: 132px; height: 132px; margin: 8px auto 12px; rotate: 0deg; } .udonut circle { fill: none; stroke-width: 15; transform: rotate(-90deg); transform-origin: 60px 60px; } .udonut text { text-anchor: middle; font: 500 22px var(--font-tool); fill: var(--ink); } .udonut .s { font: 400 11px var(--font-tool); fill: var(--ink-2); }
+circle.p0 { stroke: var(--t4); } circle.p1 { stroke: var(--t3); } circle.p2 { stroke: var(--t2); } circle.px { stroke: var(--rule-strong); } .dot { width: 8px; height: 8px; border-radius: 50%; } .dot.p0 { background: var(--t4); } .dot.p1 { background: var(--t3); } .dot.p2 { background: var(--t2); } .dot.px { background: var(--rule-strong); }
+.urank { list-style: none; margin: 0; padding: 0; font-size: 14px; } .urank li { display: grid; align-items: center; gap: 0 10px; min-height: 28px; } .urank.time li { grid-template-columns: 8px 1fr auto; } .urank span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .urank b { font-weight: 400; font-variant-numeric: tabular-nums; }
+.urank.api li { position: relative; grid-template-columns: 1fr auto 40px; min-height: 36px; border-bottom: 2px solid var(--rule); } .urank em { font-style: normal; font-variant-numeric: tabular-nums; } .urank.api b { text-align: right; color: var(--ink-2); } .urank s { position: absolute; left: 0; bottom: -2px; height: 2px; background: var(--tk); }
+.uapi { padding: 20px 0 8px; } .uapi header { justify-content: flex-start; align-items: baseline; } .ustat { display: grid; grid-template-columns: repeat(4, 1fr); margin: 12px 0 0; } .ustat dt { font-size: 14px; color: var(--ink-2); } .ustat dd { margin: 0; font: 500 22px/32px var(--font-tool); }
+.ubars { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: min(6px, 20% / var(--n)); height: 128px; margin: 28px 0 32px; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); } .ubars li { position: relative; display: flex; align-items: flex-end; justify-content: center; } .ubars i { width: 100%; max-width: 22px; min-height: 0; border-radius: 2px 2px 0 0; background: repeating-linear-gradient(0deg, var(--tk) 0 3px, transparent 3px 5px); } .ubars li:hover i { background: var(--tk); }
+.ubars span { position: absolute; top: 100%; margin-top: 6px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; } .ubars em { position: absolute; top: -20px; font-style: normal; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.ubars li:last-child span { right: 0; }
+.uranks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+.unone { margin-top: 12px; } .uoff { padding: 8px 12px; margin-bottom: 12px; background: var(--leaf); border-radius: var(--radius-sm); }
+#howMsg { margin: 0 auto 0 0; }
+.utip { position: absolute; z-index: 5; padding: 4px 10px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 14px; line-height: 20px; white-space: nowrap; pointer-events: none; }
+@media (max-width: 760px) {
+  .whead { flex-direction: column; gap: 8px; } .wlist { max-height: 40vh; } .wpage > .whead .wtools { position: static; margin: -28px -8px 0 auto; order: -1; } .uranks, .ucells, .urow { grid-template-columns: minmax(0, 1fr); } .ulist small { white-space: normal; text-align: right; } .ucells section, .ucells section:first-child { padding: 16px 0; } .ucells section + section { border-left: 0; border-top: 1px solid var(--rule); }
+  .uheat { padding-right: 0; } .uwhere { padding-left: 0; border-left: 0; border-top: 1px solid var(--rule); } .uheat #heat { overflow-x: auto; } .hgrid { min-width: 520px; } .ustat { grid-template-columns: 1fr 1fr; gap: 12px; } .uset .dialog-header { flex-wrap: wrap; }
+  #askPapers { display: flex; gap: 8px; max-height: none; overflow: auto hidden; padding-bottom: 4px; } #askPapers li { flex: 0 0 212px; } #askPapers button { height: 100%; border-left: 0; border-bottom: 3px solid transparent; } #askPapers button[aria-pressed="true"] { border-bottom-color: var(--lamp); }
+}

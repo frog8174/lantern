@@ -352,8 +352,6 @@ async function openPaper(id) {
     throw e;
   }
   buildPages();
-  clearTimeout(trPoll);
-  watchTranslation(id);
   renderInfo();
   renderActivity();
   $("#summaryOut").innerHTML = "";
@@ -364,16 +362,6 @@ async function openPaper(id) {
   closeAiCard();
   loadChat();
   history.replaceState(null, "", `#${id}`);
-}
-
-/* 背景整篇翻譯：開著的這篇還在翻就每 5 秒看一次，翻完跳提示；換篇或離開閱讀頁就停 */
-let trPoll = 0;
-async function watchTranslation(id, seen = false) {
-  if (S.paper?.id !== id || document.body.dataset.view !== "reader") return;
-  const p = (await api("/api/papers").catch(() => [])).find((x) => x.id === id);
-  if (S.paper?.id !== id) return;
-  if (p?.translating) trPoll = setTimeout(() => watchTranslation(id, true), 5000);
-  else if (seen && p) toast(`${sisyphus("summit", 48)}<span>整篇翻譯完成</span>`);
 }
 
 function buildPages() {
@@ -2630,7 +2618,10 @@ nbText.addEventListener("keydown", (e) => {  // 純文字備援也有快捷鍵
 /* ---- CodeMirror 6：即時排版的 Markdown 編輯器 ----
  * 打包成 vendor/codemirror.js 一個檔（scripts/vendor_frontend.py），用到新的名字時要加進那支的 ENTRY 再重跑。
  * 打開筆記才載入；載不到就留在 textarea，筆記照常能寫能存。 */
-async function nbMountCM() {
+let cmKitP = null;
+const cmKit = () => (cmKitP ||= makeCmKit());
+/** 編輯器的共用零件：筆記和 Wiki 用同一套即時排版。 */
+async function makeCmKit() {
   const cm6 = await import("./vendor/codemirror.js");
   const { Decoration: D, WidgetType, EditorView: EV, tags: t } = cm6;
 
@@ -2710,19 +2701,26 @@ async function nbMountCM() {
       label: `/${k}`, detail: key ? `${name}（${MOD}${key}）` : name,
       apply: (view, _c, from, to) => { view.dispatch({ changes: { from, to } }); run(); } })) };
   };
+  const base = (label, hint) => [cm6.history(), EV.lineWrapping, cm6.placeholder(hint),
+    cm6.markdown({ base: cm6.markdownLanguage, completeHTMLTags: false }),  // GFM；Enter 會接續清單與引用
+    cm6.syntaxHighlighting(look), focused, live, EV.focusChangeEffect.of((_s, on) => focusFx.of(on)),
+    EV.contentAttributes.of({ "aria-label": label, spellcheck: "false" })];
+  const keys = cm6.keymap.of([...cm6.defaultKeymap, ...cm6.historyKeymap]);
+  return { cm6, base, slash, keys, mount: (parent, doc, label, changed) => new EV({ parent, state: cm6.EditorState.create({ doc, extensions: [base(label, ""), keys, EV.updateListener.of((u) => u.docChanged && changed(u.state.doc.toString()))] }) }) };
+}
+
+async function nbMountCM() {
+  const { cm6, base, slash } = await cmKit(), EV = cm6.EditorView;
   const roC = new cm6.Compartment();
   const doc = nbText.value, had = document.activeElement === nbText;
   const view = new EV({ parent: $("#nbEditor"), state: cm6.EditorState.create({
     doc, selection: { anchor: Math.min(nbText.selectionStart, doc.length), head: Math.min(nbText.selectionEnd, doc.length) },
     extensions: [
-      cm6.history(), EV.lineWrapping, cm6.placeholder(nbText.placeholder),
-      cm6.markdown({ base: cm6.markdownLanguage, completeHTMLTags: false }),  // GFM；Enter 會接續清單與引用
-      cm6.syntaxHighlighting(look), focused, live, EV.focusChangeEffect.of((_s, on) => focusFx.of(on)),
+      base(nbText.getAttribute("aria-label"), nbText.placeholder),
       cm6.autocompletion({ override: [slash], icons: false }),
       cm6.keymap.of([...Object.entries(NB_KEYS).map(([k, c]) => ({ key: `Mod-${k}`, run: () => (NB.locked || NB_CMDS[c][1](), true) })),
         ...cm6.defaultKeymap, ...cm6.historyKeymap]),
       roC.of(cm6.EditorState.readOnly.of(NB.locked)),
-      EV.contentAttributes.of({ "aria-label": nbText.getAttribute("aria-label"), spellcheck: "false" }),
       EV.updateListener.of((u) => {
         if (u.docChanged) noteChanged();
         if (u.focusChanged && !u.view.hasFocus && !NB.composing) saveNote();
@@ -3167,13 +3165,15 @@ async function showWs(ws = curWs) {
   await renderWsCards(ws);
 }
 
-/** 只重畫論文卡片（背景翻譯輪詢也走這裡，不動分頁、Wiki、上傳狀態）。 */
+/** 只重畫論文卡片（背景取書目的輪詢也走這裡，不動分頁、Wiki、上傳狀態）。 */
 async function renderWsCards(ws) {
   wsPaperList = ws ? await api(`/api/papers?workspace=${encodeURIComponent(ws.id)}`) : (await loadLibrary(), library);
+  wsPaperFor = ws?.id ?? null;
   // 正在寫備註或看引用時不重畫，免得打到一半被洗掉；關掉編輯器／對話框時會用最新清單重畫
   if (!cardsBusy()) paintWsCards();
-  // 有論文還在背景取書目或翻譯：過幾秒再刷新，直到都跑完或離開這頁
-  if (wsPaperList.some((p) => p.translating || p.fetching_bib)) setTimeout(() => {
+  if (ws && wsTab === "ask") restoreAsk();  // 選論文的清單跟著更新
+  // 有論文還在背景取書目：過幾秒再刷新，直到都跑完或離開這頁
+  if (wsPaperList.some((p) => p.fetching_bib)) setTimeout(() => {
     if (document.body.dataset.view === "ws" && curWs === ws) renderWsCards(ws);
   }, 4000);
 }
@@ -3197,12 +3197,12 @@ $("#wsSort").onchange = (e) => { wsSort = e.target.value; store.set("lantern.wsS
 /** 用 wsPaperList 畫卡片；focusId + sel 指定重畫後焦點放回哪顆按鈕。 */
 function paintWsCards(focusId, sel) {
   const del = curWs ? "移出這個研究主題（論文本身保留）" : "刪除這篇論文";
-  const html = [...wsPaperList].sort(SORTS[wsSort]).map((p) => `<div class="card${p.starred ? " starred" : ""}${p.translating || p.fetching_bib ? " busy" : ""}" data-id="${escapeHTML(p.id)}">
+  const html = [...wsPaperList].sort(SORTS[wsSort]).map((p) => `<div class="card${p.starred ? " starred" : ""}${p.fetching_bib ? " busy" : ""}" data-id="${escapeHTML(p.id)}">
       <img class="cthumb" src="${thumbURL(p.id)}" alt="" loading="lazy">
       <div class="cbody">
       <button class="copen">${escapeHTML(p.title || p.filename)}</button>
       ${p.byline ? `<span class="cby">${escapeHTML(p.byline)}</span>` : ""}
-      ${p.fetching_bib || p.translating ? `<span class="cstage">${[p.fetching_bib && "取得書目中", p.translating && "翻譯中"].filter(Boolean).join("、")}</span>` : ""}
+      ${p.fetching_bib ? '<span class="cstage">取得書目中</span>' : ""}
       ${p.tags.length ? `<div class="ptags">${p.tags.map((t) => `#${escapeHTML(t)}`).join(" ")}</div>` : ""}
       ${p.note ? `<p class="cnote">${escapeHTML(p.note)}</p>` : ""}</div>
       <span class="cring">${trRing(p)}</span><span class="ccount" title="${fmtDate(p.created)} 加入">${new Date(p.created * 1000).toLocaleDateString("zh-TW")}</span>
@@ -3269,9 +3269,9 @@ function openNote(card, p) {
   };
 }
 
-/** 背景對照翻譯的進度圈（只有圈，不顯示數字）；沒開始翻譯的論文不畫。 */
+/** 對照翻譯的進度圈（只有圈，不顯示數字）；還沒翻過的論文不畫。 */
 function trRing(p) {
-  if (!p.tr_done && !p.translating) return "";
+  if (!p.tr_done) return "";
   const pct = Math.round(100 * Math.min(1, p.tr_done / (p.tr_total || 1)));
   return `<svg class="tr-ring${pct >= 100 ? " done" : ""}" viewBox="0 0 20 20" role="img" aria-label="對照翻譯 ${pct}%">
     <circle cx="10" cy="10" r="8"/><circle class="fill" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;
@@ -3329,7 +3329,7 @@ $("#citeClose").onclick = () => $("#citeDlg").close();
 $("#citeDlg").onclose = () => { const id = citePid; citePid = null; paintWsCards(id, ".ccite"); };
 
 /* ---------------- Workspace Wiki（docs/wiki.md） ---------------- */
-let wsTab = "papers", wsPaperList = [], wikiSlug = null, wikiBusy = false;
+let wsTab = "papers", wsPaperList = [], wsPaperFor = null, wikiSlug = null, wikiBusy = false;
 
 function setWsTab(t) {
   wsTab = t;
@@ -3353,7 +3353,7 @@ function citeChip(pid, page, aid) {
   const p = wsPaperList.find((x) => x.id === pid) || library.find((x) => x.id === pid) || (S.paper?.id === pid && S.paper);
   const full = p ? p.title || p.filename : "論文";
   return `<button class="wcite" data-pid="${escapeHTML(pid)}" data-page="${page}"${aid ? ` data-aid="${aid}"` : ""} title="${escapeHTML(full)}，第 ${page} 頁"
-    aria-label="開啟《${escapeHTML(full)}》第 ${page} 頁">${escapeHTML(shortTitle(full))}<span class="wcp">p.${page}</span></button>`;
+    aria-label="開啟《${escapeHTML(full)}》第 ${page} 頁">${document.body.dataset.view !== "reader" ? `${citeNo.get(pid) || "＋"}:` : S.paper?.id === pid ? "" : `${escapeHTML(shortTitle(full))} `}p.${page}</button>`;
 }
 
 /** 把 [[slug|字]]、[[paper:pid#pN]] 換成自己產生的標記；先用佔位字串躲過 marked / DOMPurify，所有內容都 escape。 */
@@ -3373,7 +3373,54 @@ function renderWiki(el, md) {
   el.innerHTML = el.innerHTML.replace(/@@WL(\d+)@@/g, (_, i) => out[i]);
 }
 
-async function loadWiki() {
+let citeNo = new Map();  // 目前這頁 Wiki 的號碼：編輯時引用寫成「1:p.2」，和看的時候一樣
+/** Wiki 與問答的出處：內文只留一個上標小號碼（一篇論文一號），頁尾列出每個號碼是哪篇、哪幾頁。 */
+function renderCited(el, md, shared) {
+  renderWiki(el, md);
+  const src = shared || new Map();
+  for (const c of $$(".wcite", el)) {
+    const { pid, page } = c.dataset;
+    if (!src.has(pid)) src.set(pid, { n: src.size + 1, title: c.title.replace(/，第 \d+ 頁$/, ""), pages: new Set() });
+    const s = src.get(pid), before = c.previousSibling, gap = before?.nodeType === 3 && !before.data.trim();
+    s.pages.add(+page);
+    const last = gap ? before.previousSibling : before;
+    if (last?.classList?.contains("wnum") && last.dataset.pid === pid) {  // 緊接著同一篇的另一頁：併成一個號碼
+      last.dataset.pages += `,${page}`; if (gap) before.remove(); c.remove(); continue;
+    }
+    if (before?.nodeType === 3) before.data = before.data.replace(/\s+$/, "");  // 號碼貼著前一個字
+    c.className = last?.classList?.contains("wnum") ? "wnum more" : "wnum"; c.textContent = s.n; c.dataset.pages = page; c.removeAttribute("title");
+    c.setAttribute("aria-label", `出處 ${s.n}：${s.title}，第 ${page} 頁`);
+  }
+  for (const p of $$("p", el)) if (p.children.length && !p.textContent.replace(/[\d\s,]/g, "") && [...p.children].every((x) => x.matches(".wnum"))) { p.className = "wonly"; p.prepend("出處 "); }
+  if (shared) return;
+  if (el.closest("#wikiPage")) citeNo = new Map([...src].map(([pid, s]) => [pid, s.n]));
+  if (src.size) el.insertAdjacentHTML("beforeend", `<section class="srcs" aria-label="出處"><h4>出處</h4><ol>${[...src].map(([pid, s]) =>
+    `<li value="${s.n}"><span class="st">${escapeHTML(s.title)}</span> <span class="sp">${[...s.pages].sort((a, b) => a - b).map((p) =>
+      `<button class="spage" data-pid="${escapeHTML(pid)}" data-page="${p}" aria-label="第 ${p} 頁">p.${p}</button>`).join("")}</span></li>`).join("")}</ol></section>`);
+}
+// 滑過或聚焦號碼：說是哪一篇、哪幾頁；移到小卡上可以點頁碼
+const srcTip = $("#srcTip");
+let tipTimer = 0;
+function showTip(n) {
+  clearTimeout(tipTimer);
+  const p = [...wsPaperList, ...library].find((x) => x.id === n.dataset.pid), pages = n.dataset.pages.split(",");
+  srcTip.innerHTML = `<b>${escapeHTML(p?.title || p?.filename || "論文")}</b><span>${pages.map((p) => `<button class="spage" data-pid="${escapeHTML(n.dataset.pid)}" data-page="${p}">第 ${p} 頁</button>`).join("")}</span>`;
+  srcTip.hidden = false;
+  const r = n.getBoundingClientRect(), t = srcTip.getBoundingClientRect();
+  srcTip.style.left = `${Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2))}px`;
+  srcTip.style.top = `${r.top - t.height - 8 > 8 ? r.top - t.height - 8 : r.bottom + 8}px`;
+}
+const hideTip = () => { clearTimeout(tipTimer); tipTimer = setTimeout(() => { srcTip.hidden = true; }, 180); };
+for (const [on, off] of [["pointerover", "pointerout"], ["focusin", "focusout"]]) {
+  document.addEventListener(on, (e) => { const n = e.target.closest?.(".wnum"); if (n) showTip(n); else if (e.target.closest?.("#srcTip")) clearTimeout(tipTimer); });
+  document.addEventListener(off, (e) => { if (e.target.closest?.(".wnum, #srcTip")) hideTip(); });
+}
+// 觸控沒有滑過：點號碼先看是哪篇，再從小卡選頁
+document.addEventListener("click", (e) => { const n = e.target.closest(".wnum"); if (n && matchMedia("(hover: none)").matches) { e.stopPropagation(); showTip(n); } }, true);
+srcTip.onclick = (e) => { const b = e.target.closest(".spage"); if (b) { srcTip.hidden = true; openCite(b); } };
+
+/** keep：Wiki 更新跑完時用；正在改這一頁就只換左欄，不把編輯中的內容洗掉。 */
+async function loadWiki(keep = false) {
   const ws = curWs, page = $("#wikiPage");
   let w;
   try {
@@ -3386,7 +3433,7 @@ async function loadWiki() {
   $("#wikiPending").textContent = w.pending ? `${w.pending} 篇論文待整理` : w.pages.length ? "所有論文都已整理" : "";
   $("#wikiUpdate").disabled = wikiBusy || !w.pending;
   if (w.running && !wikiBusy) $("#wikiUpdate").onclick();  // 重新整理前已在跑：接回進度
-  $("#wikiList").innerHTML = w.pages.map((p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}">${escapeHTML(p.title)}</button></li>`).join("");
+  drawWikiList(w.pages);
   if (!w.pages.length) {
     page.innerHTML = `<div class="wempty">${sisyphus("rest", 240, "wm")}<h3>這個研究主題還沒有 Wiki</h3>
       <p>按「更新 Wiki」，Lantern 會逐篇讀過這裡的論文，為每篇寫一頁重點，把反覆出現的方法、概念與資料集整理成跨論文的條目，最後寫一頁總覽串起全部。</p>
@@ -3394,8 +3441,21 @@ async function loadWiki() {
       ${w.pending ? "" : "<p>先到「論文」分頁加入論文，才有東西可以整理。</p>"}</div>`;
     return;
   }
+  if (keep && (page.matches(".editing, .diffing") || $("#wikiAsk")?.childElementCount)) return;
   await showWikiPage(w.pages.some((p) => p.slug === wikiSlug) ? wikiSlug : w.pages[0].slug);
 }
+
+let wikiPages = [];
+function drawWikiList(pages = wikiPages) {
+  wikiPages = pages;
+  const q = $("#wikiFind").value.trim().toLowerCase(), row = (p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}"${p.slug === wikiSlug ? ' aria-current="page"' : ""}>${escapeHTML(p.title)}${p.edited ? '<i class="wed" title="你改過這一頁"></i>' : ""}</button></li>`;
+  const hit = pages.filter((p) => !q || p.title.toLowerCase().includes(q)), home = hit.filter((p) => p.slug === "index");
+  const paper = hit.filter((p) => p.slug.startsWith("paper-")), idea = hit.filter((p) => p.slug !== "index" && !p.slug.startsWith("paper-"));
+  $("#wikiFind").hidden = pages.length < 9;
+  $("#wikiList").innerHTML = [["", home], ["概念與方法", idea], ["論文", paper]].filter(([, x]) => x.length).map(([t, x]) =>
+    `${t ? `<h3>${t}<span>${x.length}</span></h3>` : ""}<ul>${x.map(row).join("")}</ul>`).join("") || '<p class="muted small">沒有符合的頁面。</p>';
+}
+$("#wikiFind").oninput = () => drawWikiList();
 
 async function showWikiPage(slug) {
   const ws = curWs, page = $("#wikiPage");
@@ -3409,12 +3469,157 @@ async function showWikiPage(slug) {
   if (curWs?.id !== ws.id) return;
   wikiSlug = slug;
   $$("#wikiList .witem").forEach((b) => (b.dataset.slug === slug ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-  page.innerHTML = `<h1 class="wtitle" tabindex="-1">${escapeHTML(p.title)}</h1><div class="wbody"></div>
-    <p class="wmeta">更新於 ${fmtDate(p.updated)}${p.sources?.length ? `，整理自 ${p.sources.length} 篇論文` : ""}</p>`;
-  // 模型常把標題再寫一次成 # 標題：頁首已經有了，同名就拿掉
-  const md = (p.markdown || "").replace(/^\s*#\s+(.+)\n/, (m, t) => (t.trim() === p.title.trim() ? "" : m));
-  renderWiki($(".wbody", page), md);
+  p.body = noTitle(p.markdown || "", p);
+  drawWikiPage(p);
 }
+/** 模型照規定在第一行寫「# 頁名」：頁首已經有了，拿掉。使用者自己寫的只在和標題同名時拿掉。 */
+const noTitle = (md, p) => md.replace(/^\s*#\s+(.+)(\n|$)/, (m, t) => (!p.edited || t.trim() === p.title.trim() ? "" : m));
+const wikiURL = (p, tail = "") => `/api/workspaces/${curWs.id}/wiki/${encodeURIComponent(p.slug)}${tail}`;
+/** 存一頁。伺服器那份比較新（Wiki 更新或別的分頁改過）就不存，回 false；再存一次會用這份，被換掉的留在歷史版本。 */
+async function saveWikiPage(p, title, markdown) {
+  const r = await reach(wikiURL(p), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, markdown, base: p.updated }) });
+  const out = await r.json().catch(() => ({}));
+  if (r.status === 409 && out.updated) { p.updated = out.updated; return false; }
+  if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "沒有存成");
+  loadWiki();  // 左欄的標題和「改過」記號也要換
+  return true;
+}
+const WIKI_CLASH = "這一頁剛剛在別的地方更新過。再按一次會用你這份，原本那份留在歷史版本。";
+/** 平常看的樣子：標題右邊三個動作（編輯、請 AI 改、更多）。 */
+function drawWikiPage(p) {
+  const page = $("#wikiPage"), can = p.slug !== "index";
+  page.className = "wpage";
+  page.innerHTML = `<header class="whead"><h1 class="wtitle" tabindex="-1">${escapeHTML(p.title)}</h1>
+      <div class="wtools"><button data-w="edit">${icon("pen")}編輯</button><button data-w="ai">請 AI 改</button><details class="mnu"><summary aria-label="這一頁的其他動作" title="其他動作">${icon("more")}</summary>
+        <div class="menu"><button data-w="history">歷史版本</button>${can ? '<button data-w="delete">刪除這一頁</button>' : ""}</div></details></div></header>
+    <div id="wikiAsk"></div><div class="wbody"></div>
+    <p class="wmeta">${p.edited ? `你在 ${fmtDate(p.edited)} 改過，更新 Wiki 時不會動你寫的，${can ? "新論文的重點接在最後面" : "也不會重寫"}` : `更新於 ${fmtDate(p.updated)}`}${p.sources?.length ? `，整理自 ${p.sources.length} 篇論文` : ""}</p>`;
+  renderCited($(".wbody", page), p.body);
+  $(".whead", page).onclick = async (e) => {
+    const b = e.target.closest("[data-w]"), w = b?.dataset.w;
+    if (w === "edit") editWikiPage(p);
+    if (w === "ai") askWikiAI(p);
+    if (w === "history") { $(".mnu", page).open = false; showWikiHistory(p); }
+    if (w === "delete" && armDelete(b)) {
+      try { await api(wikiURL(p), { method: "DELETE" }); store.del(wikiDraft(p)); await loadWiki(); focusWikiTitle(); }
+      catch (err) { $("#wikiAsk").innerHTML = `<p class="err">沒有刪掉：${escapeHTML(err.message)}</p>`; }
+    }
+  };
+}
+const wikiDraft = (p) => `lantern.wiki.${curWs.id}.${p.slug}`;
+/** 就地編輯：同一張紙，同一套編輯器（筆記用的那個）。沒存就離開的內容留在這台電腦，下次編輯接著寫。 */
+async function editWikiPage(p, text) {
+  const page = $("#wikiPage"), kit = await cmKit(), key = wikiDraft(p), left = text === undefined ? store.get(key, "") : "";
+  if (wikiSlug !== p.slug) return;  // 等編輯器載入的時候換頁了
+  page.className = "wpage editing";
+  page.innerHTML = `<header class="whead"><input class="wtitle" id="wikiTitle" aria-label="標題" value="${escapeHTML(p.title)}">
+      <div class="wtools"><button data-w="cancel">取消</button><button data-w="save" class="primary">儲存</button></div></header>
+    <p class="whint" role="status">${left ? "接著上次沒存的內容，按「取消」就丟掉。" : "可以用 Markdown。「1:p.2」是出處，刪掉就沒有了。"}</p><div class="cmdoc wbody"></div>`;
+  const view = kit.mount($(".cmdoc", page), left || (text ?? p.body), "這一頁的內容", (md) => store.set(key, md));
+  view.focus();
+  $(".whead", page).onclick = async (e) => {
+    const b = e.target.closest("[data-w]"), w = b?.dataset.w, md = view.state.doc.toString(), title = $("#wikiTitle").value.trim() || p.title;
+    if (w === "cancel" && (md === p.body || armDelete(b))) { store.del(key); drawWikiPage(p); }
+    if (w === "save") {
+      b.disabled = true;
+      try {
+        if (await saveWikiPage(p, title, md === p.body ? p.markdown : md)) store.del(key);  // 只改標題：內容原封不動送回去
+        else { $(".whint", page).textContent = WIKI_CLASH; b.disabled = false; }
+      } catch (err) { $(".whint", page).innerHTML = `<span class="err">沒有存成：${escapeHTML(err.message)}。內容還在這裡。</span>`; b.disabled = false; }
+    }
+  };
+}
+/** 請 AI 改：挑一個常用的，或自己寫。改完先看差在哪，按「採用」才存。 */
+const WIKI_ASKS = ["精簡一半", "寫得更白話", "加一張比較表", "補上各論文的限制"];
+function askWikiAI(p) {
+  const box = $("#wikiAsk");
+  box.innerHTML = `<form class="waiform"><div class="waichips">${WIKI_ASKS.map((t) => `<button type="button">${t}</button>`).join("")}</div>
+    <div class="wairow"><input aria-label="想怎麼改" placeholder="或直接寫想怎麼改，例如：以育種的角度重寫背景"><button class="primary">改寫</button><button type="button" class="link" data-x>取消</button></div></form>`;
+  const f = $("form", box), input = $("input", f);
+  input.focus();
+  $("[data-x]", f).onclick = () => { box.innerHTML = ""; };
+  $(".waichips", f).onclick = (e) => { if (e.target.tagName === "BUTTON") { input.value = e.target.textContent; f.requestSubmit(); } };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const want = input.value.trim();
+    if (!want) return;
+    box.innerHTML = `<p class="waiwait" role="status">${sisyphus("push", 32)}<span>改寫中…通常不到一分鐘</span><button type="button" class="link">不等了</button></p>`;
+    const wait = box.firstChild;
+    $("button", wait).onclick = () => { box.innerHTML = ""; };
+    try {
+      const md = (await stream(wikiURL(p, "/revise"), { body: { instruction: want } }, () => {})).replace(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)```\s*$/, "$1");
+      if (wait.isConnected) showWikiDiff(p, noTitle(md, {}).trim(), want);  // 換頁、開始編輯或按了不等：結果就不要了
+    } catch (err) { if (wait.isConnected) box.innerHTML = `<p class="err">沒有改成：${escapeHTML(err.message)}</p>`; }
+  };
+}
+/** 一段一段比：沒變的照舊，刪掉的淡掉加刪除線，新的有底色。 */
+function diffBlocks(a, b) {
+  const cut = (x) => x.split(/\n{2,}/).map((t) => t.replace(/^\n+|\s+$/g, "")).filter((t) => t.trim()), A = cut(a), B = cut(b), L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; i < A.length || j < B.length;) {
+    if (i < A.length && j < B.length && A[i] === B[j]) { out.push(["", A[i++]]); j++; }
+    else if (i < A.length && (j >= B.length || L[i + 1][j] >= L[i][j + 1])) out.push(["del", A[i++]]);
+    else out.push(["ins", B[j++]]);
+  }
+  return out;
+}
+/** 把 md 和現在的內容比給人看；回傳改了幾段。 */
+function drawDiff(p, md) {
+  const page = $("#wikiPage"), parts = diffBlocks(p.body, md), body = $(".wbody", page), src = new Map(), count = (x) => parts.filter(([k]) => k === x).length;
+  page.className = "wpage diffing";
+  body.innerHTML = "";
+  for (const [k, t] of parts) { const d = document.createElement("div"); if (k) d.className = `df ${k}`; renderCited(d, t, src); body.append(d); }
+  return Math.max(count("del"), count("ins"));
+}
+function showWikiDiff(p, md, want) {
+  const n = drawDiff(p, md);
+  $("#wikiAsk").innerHTML = `<div class="waibar"><span role="status">依「${escapeHTML(want)}」${n ? `改了 ${n} 段，還沒存` : "看過，沒有要改的地方"}</span><span><button data-d="no">${n ? "不用" : "知道了"}</button>${n ? '<button data-d="edit">再自己改</button><button data-d="yes" class="primary">採用</button>' : ""}</span></div>`;
+  $("#wikiAsk .waibar").onclick = async (e) => {
+    const d = e.target.closest("[data-d]")?.dataset.d, say = $("#wikiAsk [role=status]");
+    if (d === "no") drawWikiPage(p);
+    if (d === "edit") editWikiPage(p, md);
+    if (d === "yes") try { if (!await saveWikiPage(p, p.title, md)) say.textContent = WIKI_CLASH; } catch (err) { say.innerHTML = `<span class="err">沒有存成：${escapeHTML(err.message)}</span>`; }
+  };
+}
+/** 歷史版本：選一份，看換回去會變成怎樣，再決定。 */
+async function showWikiHistory(p) {
+  const box = $("#wikiAsk");
+  let vs;
+  try { vs = await api(wikiURL(p, "/versions")); } catch (err) { box.innerHTML = `<p class="err">讀不到歷史版本：${escapeHTML(err.message)}</p>`; return; }
+  if (!box.isConnected) return;
+  if (!vs.length) { box.innerHTML = '<p class="waiwait">還沒有以前的版本。之後每次改動，換掉的那份都會留在這裡。</p>'; return; }
+  box.innerHTML = `<div class="waibar"><label>換回 <select aria-label="選一個以前的版本">${vs.map((v) => `<option value="${v.id}">${fmtDate(v.saved)}，${v.mine ? "你改的" : "AI 整理的"}</option>`).join("")}</select></label>
+    <span><button data-d="no">關閉</button><button data-d="yes" class="primary">換回這一版</button></span></div>`;
+  const pick = $("select", box), draw = () => { const v = vs.find((x) => x.id === +pick.value); drawDiff(p, noTitle(v.markdown, { title: v.title, edited: v.mine })); };
+  pick.onchange = draw; draw();
+  $(".waibar", box).onclick = async (e) => {
+    const d = e.target.closest("[data-d]")?.dataset.d;
+    if (d === "no") drawWikiPage(p);
+    if (d === "yes") try { await api(wikiURL(p, `/versions/${pick.value}/restore`), { method: "POST" }); await loadWiki(); } catch (err) { box.insertAdjacentHTML("beforeend", `<p class="err">沒有換回去：${escapeHTML(err.message)}</p>`); }
+  };
+}
+/* 整理方式：每個研究主題各自一份（docs/wiki.md） */
+const howParts = () => $$("#howParts input"), setHowLen = (v) => $$("#howLen button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
+$("#wikiHow").onclick = async () => {
+  const r = await api(`/api/workspaces/${curWs.id}/wiki-rules`);
+  setHowLen(r.length);
+  howParts().forEach((x) => { x.checked = r.parts.includes(x.value); });
+  $("#howNote").value = r.note; $("#howAuto").checked = r.auto; $("#howMsg").textContent = "";
+  $("#howDlg").showModal();
+};
+$("#howClose").onclick = $("#howCancel").onclick = () => $("#howDlg").close();
+$("#howLen").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) setHowLen(b.dataset.v); };
+$("#howForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const parts = howParts().filter((x) => x.checked).map((x) => x.value);
+  if (!parts.length) { $("#howMsg").textContent = "至少留一個段落。"; return; }
+  try {
+    await api(`/api/workspaces/${curWs.id}/wiki-rules`, { method: "PUT", body: { length: $('#howLen [aria-pressed="true"]').dataset.v, parts, note: $("#howNote").value.trim(), auto: $("#howAuto").checked } });
+    $("#howDlg").close();
+    toast("<span>整理方式存好了，之後整理新論文時套用</span>");
+  } catch (err) { $("#howMsg").textContent = `沒有存成：${err.message}`; }
+};
 
 function focusWikiTitle() {
   const h = $("#wikiPage .wtitle");
@@ -3444,12 +3649,42 @@ $("#wsWiki").onclick = async (e) => {
     focusWikiTitle();
     return;
   }
-  const c = e.target.closest(".wcite");
+  const c = e.target.closest(".wcite, .wnum, .spage");
   if (c) openCite(c);
 };
 
 /* ---------------- Wiki 問答（docs/wiki.md 第二階段） ---------------- */
-let askBusy = false;
+let askBusy = false, askOn = new Set();  // askOn：只看這幾篇；空的＝這個主題的全部論文（新加的也算進來）
+const askKey = () => `lantern.ask.${curWs.id}`;
+function drawAskPapers() {
+  const all = wsPaperList, q = $("#askFind").value.trim().toLowerCase(), n = askOn.size;
+  $("#askFind").hidden = all.length < 9;
+  $("#askPapers").classList.toggle("some", n > 0);
+  $("#askPapers").innerHTML = all.filter((p) => !q || `${p.title} ${p.byline || ""}`.toLowerCase().includes(q)).map((p) => {
+    const on = askOn.has(p.id), t = escapeHTML(p.title || p.filename);
+    return `<li><button type="button" data-id="${p.id}" aria-pressed="${on}" title="${on ? "不看這篇" : n ? "這篇也看" : "只看這篇"}"><img src="${thumbURL(p.id)}" alt="" loading="lazy"><span><b>${t}</b>${p.byline ? `<small>${escapeHTML(p.byline)}</small>` : ""}</span>${on ? icon("close") : ""}</button></li>`; }).join("");
+  $("#askCount").textContent = n ? `只看 ${n} 篇` : `看全部 ${all.length} 篇`;
+  $("#askAll").hidden = !n; $("#askHint").hidden = n > 0;
+  $("#askScope").hidden = !n;
+  $("#askScope").innerHTML = n ? `只看${all.filter((p) => askOn.has(p.id)).slice(0, 2).map((p) => `《${escapeHTML(shortTitle(p.title || p.filename))}》`).join("")}${n > 2 ? `等 ${n} 篇` : ""}<button type="button" class="link small" id="askReset">看全部</button>` : "";
+  store.set(askKey(), JSON.stringify([...askOn]));
+}
+$("#askPapers").onclick = (e) => {
+  const id = e.target.closest("[data-id]")?.dataset.id; if (!id) return;
+  if (!askOn.delete(id)) askOn.add(id);
+  drawAskPapers(); $(`#askPapers [data-id="${id}"]`)?.focus();
+};
+$("#askFind").oninput = drawAskPapers;
+$("#askAll").onclick = () => { askOn.clear(); drawAskPapers(); };
+$("#askScope").onclick = (e) => { if (e.target.id === "askReset") { askOn.clear(); drawAskPapers(); $("#qaInput").focus(); } };
+const askPapers = () => (askOn.size ? [...askOn] : null);
+
+/** 上次選的論文；清單還沒讀到（剛切換主題）就先不動，renderWsCards 讀到會再叫一次。 */
+function restoreAsk() {
+  if (wsPaperFor !== curWs?.id) return;
+  askOn = new Set(JSON.parse(store.get(askKey(), "[]")).filter((id) => wsPaperList.some((p) => p.id === id)));
+  drawAskPapers();
+}
 
 async function loadAsk() {
   const ws = curWs, out = $("#askOut");
@@ -3462,11 +3697,13 @@ async function loadAsk() {
   }
   if (curWs?.id !== ws.id) return;
   out.innerHTML = "";
+  restoreAsk();
   let q = "";
   for (const m of msgs) {
     if (m.role === "user") q = m.content;
-    addAsk(m.role, m.content, q, m.id);
+    addAsk(m.role, m.content, q, m.id, m.papers);
   }
+  $$("#askOut .qitem").slice(0, -1).forEach((d) => { d.open = false; });  // 只打開最近一題
   const empty = !w.pages.length;
   $("#qaInput").disabled = $("#qaForm button").disabled = empty;
   $("#askClear").hidden = !msgs.length;
@@ -3477,7 +3714,7 @@ async function loadAsk() {
 
 /** 一則問答：問題是可收合的條目標題（<details>），回答是一張羊皮紙放在同一個條目裡；
  *  q 是回答前那個問題（存成 Wiki 頁要一起送）；id 是問題在伺服器上的編號（刪單題用）。 */
-function addAsk(role, text, q, id) {
+function addAsk(role, text, q, id, papers) {
   if (role === "user") {
     const item = document.createElement("details");
     item.className = "qitem";
@@ -3485,13 +3722,14 @@ function addAsk(role, text, q, id) {
     if (id) item.dataset.id = id;
     item.innerHTML = '<summary class="qa user"><span class="qtext"></span><button class="qdel" type="button" aria-label="刪除這一題"><svg aria-hidden="true"><use href="#i-close"/></svg></button></summary>';
     $(".qtext", item).textContent = text;
+    if (papers?.length) item.insertAdjacentHTML("beforeend", `<p class="qfrom">只看${papers.map((x) => `《${escapeHTML(shortTitle(wsPaperList.find((p) => p.id === x)?.title || "已刪除的論文"))}》`).join("")}</p>`);
     $("#askOut").appendChild(item);
     return item.firstChild;
   }
   const d = document.createElement("div");
   d.className = `qa ${role}`;
   d.innerHTML = '<div class="wbody qbody" aria-live="polite"></div>';
-  renderWiki(d.firstChild, text);
+  renderCited(d.firstChild, text);
   if (text) addSave(d, q, text);
   ($("#askOut > .qitem:last-of-type") || $("#askOut")).appendChild(d);
   return d;
@@ -3522,15 +3760,15 @@ async function sendAsk(q) {
   const ws = curWs;
   askBusy = true;
   $("#askClear").hidden = false;
-  const head = addAsk("user", q);
+  const papers = askPapers(), head = addAsk("user", q, "", null, papers);
   head.scrollIntoView({ block: "start", behavior: "smooth" });
   const d = addAsk("assistant", ""), body = d.firstChild;
   body.classList.add("cursor");
   body.setAttribute("aria-busy", "true");  // 串完才念出整段，不要一個字一個字報
   const stop = pushLater((w) => body.append(w), 32, "回答中…");
   try {
-    const full = await stream(`/api/workspaces/${ws.id}/ask`, { body: { question: q } }, (t) => { stop(); renderWiki(body, t); });
-    renderWiki(body, full);
+    const full = await stream(`/api/workspaces/${ws.id}/ask`, { body: { question: q, papers } }, (t) => { stop(); renderCited(body, t); });
+    renderCited(body, full);
     addSave(d, q, full);
     // 串流不回編號：串完再查一次，拿最新那則問題的 id，這題才能單獨刪
     const last = (await api(`/api/workspaces/${ws.id}/ask`)).findLast((m) => m.role === "user");
@@ -3575,7 +3813,7 @@ $("#wsAsk").onclick = async (e) => {
   if (e.target.closest("[data-go]")) return setWsTab("wiki");
   const l = e.target.closest("a[data-slug]");
   if (l) { e.preventDefault(); return openWikiPage(l.dataset.slug); }
-  const c = e.target.closest(".wcite");
+  const c = e.target.closest(".wcite, .wnum, .spage");
   if (c) openCite(c);
 };
 
@@ -3603,7 +3841,7 @@ $("#wikiUpdate").onclick = async () => {
   }
   wikiBusy = false;
   bar.hidden = true;
-  if (here() && wsTab === "wiki") loadWiki();
+  if (here() && wsTab === "wiki") loadWiki(true);
 };
 
 $("#wsUpload").onclick = () => $("#wsFile").click();
@@ -3695,7 +3933,6 @@ function armDelete(b) {
 addEventListener("pointerdown", (e) => $$("details.mnu[open]").forEach((d) => d.contains(e.target) || (d.open = false)));
 addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.mnu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); }); });
 $("#userBox .menu").onclick = () => { $("#userBox").open = false; };
-const showSettings = (s) => { $("#setAutoTranslate").checked = s.auto_translate; $("#setAutoWiki").checked = !!s.auto_wiki; };
 // 主題：自動（跟系統）→ 淺色 → 深色；<head> 裡的小段程式在畫面出來前就套用
 const THEMES = { auto: "自動（跟隨系統）", light: "淺色", dark: "深色" };
 function setTheme(t) {
@@ -3783,10 +4020,14 @@ function paintMeLlm(data) {
 }
 
 async function openSettings() {
-  const [st, llmData] = await Promise.all([api("/api/me/settings"), api("/api/me/llm")]);
-  showSettings(st);
+  const [llmData, st] = await Promise.all([api("/api/me/llm"), api("/api/me/settings")]);
   paintMeLlm(llmData);
+  $("#setTrack").checked = st.track_reading;
+  $("#uPwRow").hidden = $("#setPwSec").hidden;
+  $("#uLlm").textContent = ($("#setLlmEff").textContent.split("/").pop() || "").trim();
+  setUserView("home");
   $("#setDlg").showModal();
+  drawWeek();
 }
 
 $("#setPreset").onchange = () => {
@@ -3877,16 +4118,39 @@ $("#btnPwSave").onclick = async () => {
     msg.textContent = e.message;
   }
 };
-$("#setAutoTranslate").onchange = $("#setAutoWiki").onchange = async () => {
-  showSettings(await api("/api/me/settings", { method: "PUT",
-    body: { auto_translate: $("#setAutoTranslate").checked, auto_wiki: $("#setAutoWiki").checked } }));
-};
 $("#setClose").onclick = () => $("#setDlg").close();
+$("#setTrack").onchange = async (e) => {
+  const track_reading = e.target.checked;
+  try { await api("/api/me/settings", { method: "PUT", body: { track_reading } }); if (!track_reading) readSpans.clear(); }
+  catch (err) { e.target.checked = !track_reading; toast(`<span class="err">沒有存成：${escapeHTML(err.message)}</span>`); }
+};
 
-/* ---------------- API 用量（個人 / 管理者，docs/usage.md） ---------------- */
+/* ---------------- 閱讀時間（docs/usage.md） ----------------
+ * 每 5 秒看一次：在閱讀頁、視窗在最前面、3 分鐘內有動過滑鼠或鍵盤，才把這 5 秒算給目前這一頁。
+ * 一分鐘送一次，切走或關掉分頁時也送；關掉「記錄閱讀時間」後伺服器不收。 */
+const READ_TICK = 5, READ_IDLE = 180;
+let readSpans = new Map(), readPid = null, readMoved = Date.now(), readTicks = 0;
+for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(ev, () => { readMoved = Date.now(); }, { passive: true, capture: true });
+function sendReading() {
+  const spans = [...readSpans].map(([k, secs]) => { const [page, tr] = k.split("/"); return { page: +page, tr: tr === "1", secs }; });
+  readSpans.clear();
+  if (spans.length) fetch("/api/me/reading", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paper_id: readPid, day: localDay(new Date()), spans }) }).catch(() => {});  // 連不上就算了，不補送
+}
+setInterval(() => {
+  const pid = document.body.dataset.view === "reader" && S.paper && !RO() ? S.paper.id : null;
+  if (pid !== readPid || ++readTicks % (60 / READ_TICK) === 0) sendReading();
+  readPid = pid;
+  if (!pid || document.hidden || !document.hasFocus() || Date.now() - readMoved > READ_IDLE * 1000) return;
+  const k = `${S.current}/${S.trMode === "off" ? 0 : 1}`;
+  readSpans.set(k, (readSpans.get(k) || 0) + READ_TICK);
+}, READ_TICK * 1000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) sendReading(); });
+
+/* ---------------- API 用量（docs/usage.md） ---------------- */
 const TASK_NAMES = { chat: "聊天", explain: "解釋選取", translate: "翻譯", summary: "摘要", highlight: "自動標重點",
   outline: "AI 大綱", cite: "引用", suggest: "建議問題", wiki: "Wiki", align: "對齊", note: "筆記草稿",
-  vision: "看圖", ocr: "OCR", health: "連線檢查", llm: "文字模型", embed: "Embedding" };
+  vision: "看圖", ocr: "OCR", health: "連線檢查", query: "理解問題", llm: "文字模型", embed: "Embedding" };
 const usd = (n) => n ? "$" + n.toFixed(n >= 1 ? 2 : 4) : "$0";
 // 以 token 為主（各家主控台都先看 token）；花費只是依內建價目表的估算，自架與未列價的模型算 $0
 const num = (n) => (n || 0).toLocaleString("zh-TW");
@@ -3894,65 +4158,7 @@ const compact = (n) => new Intl.NumberFormat("zh-TW", { notation: "compact", max
 const promptTokens = (r) => (r.input || 0) + (r.cache_write || 0) + (r.cache_read || 0);
 const hitRate = (r) => { const all = promptTokens(r);
   return all ? Math.round(100 * (r.cache_read || 0) / all) + "%" : "–"; };
-const usageTable = (head, rows, name) => rows.length ? `<h3>${head}</h3><table><thead><tr><th></th><th>Tokens</th><th>輸入</th><th>輸出</th><th>快取命中</th><th>呼叫</th><th>估算花費</th></tr></thead><tbody>${
-  rows.map((r) => `<tr><td>${escapeHTML(name(r))}</td><td>${num(r.tokens)}</td><td>${num(promptTokens(r))}</td><td>${num(r.output)}</td><td>${hitRate(r)}</td><td>${num(r.calls)}</td><td>${r.cost ? usd(r.cost) : "—"}</td></tr>`).join("")}</tbody></table>` : "";
-const usageBreakdown = (head, rows, name, total) => rows.length ? `<section><h3>${head}</h3><ul class="breakdown breakdown-rows" aria-label="${head}">${
-  rows.map((r) => `<li class="breakdown-item" style="--value:${r.tokens || 0}"><span class="breakdown-label">${escapeHTML(name(r))}<span class="breakdown-value">${compact(r.tokens)}（${total ? Math.round(100 * (r.tokens || 0) / total) : 0}%）</span></span></li>`).join("")}</ul></section>` : "";
-const stat = (label, value, desc = "", title = "") => `<div class="stat"><p class="stat-label">${label}</p>
-  <div class="stat-row"><p class="stat-value"${title ? ` title="${title}"` : ""}>${value}</p></div>${desc ? `<p class="stat-description">${desc}</p>` : ""}</div>`;
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-let chartLib = null;
-async function drawUsageChart(el, r, days) {
-  chartLib ||= Promise.all([import("./vendor/chart-core.js"), import("./vendor/chart-cartesian.js")]).then(([core, cart]) => {
-    core.chartForms(cart.chartCartesian);
-    return core;
-  });
-  const { chartCore } = await chartLib;
-  const labels = [];
-  for (let d = new Date(Date.now() - (days - 1) * 864e5); labels.length < days; d = new Date(d.getTime() + 864e5)) labels.push(localDay(d));
-  const top = r.by_model.slice(0, 5).map((m) => m.model);  // 前五個模型各一色，其餘併成「其他」
-  const series = top.map((m) => ({ name: m, values: labels.map(() => 0) }));
-  const other = { name: "其他", values: labels.map(() => 0) };
-  for (const x of r.daily_model || []) {
-    const i = labels.indexOf(x.day);
-    if (i < 0) continue;
-    const s = series[top.indexOf(x.model)] || other;
-    s.values[i] += x.tokens || 0;
-  }
-  if (other.values.some(Boolean)) series.push(other);
-  chartCore(el, {
-    type: "bar", stacked: true, locale: "zh-TW", label: `最近 ${days} 天每日 Tokens，依模型堆疊`,
-    labels: labels.map((d) => `${+d.slice(5, 7)}/${+d.slice(8)}`), series, partial: labels.length - 1, words: { partial: "（今天到目前）" },
-    format: (v) => `${num(v)} tokens`, tickFormat: compact,
-  });
-}
-async function renderUsage(el, r, days) {
-  const t = r.total;
-  if (!t.calls) { el.innerHTML = `<p class="muted">這段期間還沒有模型呼叫紀錄。</p>`; return; }
-  const chartDays = Math.max(+days, 2);
-  el.innerHTML = `<div class="con-stats">${
-    stat("Tokens", compact(t.tokens), `輸入 ${compact(promptTokens(t))}，輸出 ${compact(t.output)}`, `${num(t.tokens)} tokens`) +
-    stat("呼叫次數", num(t.calls)) +
-    stat("快取命中", hitRate(t), `快取讀取 ${compact(t.cache_read)} tokens`) +
-    stat("估算花費", usd(t.cost), "依內建價目表估算；自架與未列價的模型不計，實際以各服務商帳單為準")}</div>
-    <h3>每日 Tokens</h3><div class="chart usage-chart"></div>
-    <div class="usage-split">${usageBreakdown("依功能", r.by_task, (x) => TASK_NAMES[x.task] || x.task, t.tokens)}${
-      usageBreakdown("依模型", r.by_model, (x) => x.model, t.tokens)}</div>` +
-    usageTable("依功能", r.by_task, (x) => TASK_NAMES[x.task] || x.task) +
-    usageTable("依模型", r.by_model, (x) => x.model) +
-    usageTable("最常用的論文", r.top_papers, (x) => x.title || "（已刪除）") +
-    `<p class="muted small">日期依這台伺服器的時區；只算你自己的呼叫。</p>`;
-  muiTables(el);
-  await drawUsageChart(el.querySelector(".usage-chart"), r, chartDays);
-}
-async function showUsage() {
-  const days = $("#usageDays").value;
-  await renderUsage($("#usageBody"), await api(`/api/me/usage?days=${days}`), days);
-}
-$("#btnMyUsage").onclick = async () => { $("#setDlg").close(); $("#usageDlg").showModal(); await showUsage(); };
-$("#usageDays").onchange = showUsage;
-$("#usageClose").onclick = () => $("#usageDlg").close();
-
 /** 共用 renderer 產生的表格套上 Master UI 的 table contract。 */
 function muiTables(root) {
   root.querySelectorAll("table").forEach((t) => {
@@ -3962,6 +4168,139 @@ function muiTables(root) {
     t.querySelectorAll("td").forEach((c) => c.classList.add("table-cell"));
   });
 }
+
+/* ---- 設定視窗：首頁是清單，點進去在同一個視窗換內容，左上角返回 ---- */
+const UVIEWS = { home: "設定", stats: "閱讀與用量", llm: "AI 模型與金鑰", pw: "修改密碼" };
+function setUserView(v) {
+  const dlg = $("#setDlg");
+  dlg.dataset.view = v;
+  $$("[data-v]", $(".set-body", dlg)).forEach((x) => { if (x.dataset.v in UVIEWS) x.hidden = x.dataset.v !== v; });
+  $("#setHead").textContent = UVIEWS[v];
+  $("#setBack").hidden = v === "home";
+  $("#statDays").hidden = v !== "stats";
+  $(".set-body", dlg).scrollTop = 0;
+  if (v === "stats") drawStats();
+}
+$("#setDlg").addEventListener("click", (e) => {
+  const go = e.target.closest("[data-go]")?.dataset.go;
+  if (go) { setUserView(go); $("#setBack").focus(); }
+});
+$("#setBack").onclick = () => { const from = $("#setDlg").dataset.view; setUserView("home"); $(`#setDlg [data-go="${from}"]`)?.focus(); };
+// Esc 先返回上一層，在首頁才關掉視窗
+$("#setDlg").addEventListener("cancel", (e) => { if ($("#setDlg").dataset.view !== "home") { e.preventDefault(); $("#setBack").click(); } });
+
+/* ---- 閱讀紀錄與 API 用量（只有自己看得到，docs/usage.md） ---- */
+const WD = ["日", "一", "二", "三", "四", "五", "六"];
+const dayKey = localDay, addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+/** 秒數 → 大字＋小單位 */
+function dur(s, big = true) {
+  const m = Math.round(s / 60), h = Math.floor(m / 60), u = (n, t) => (big ? `<b>${n}</b><i>${t}</i>` : `${n} ${t}`);
+  return h ? `${u(h, "小時")}${m % 60 ? ` ${u(m % 60, "分")}` : ""}` : u(m, "分鐘");
+}
+const LEVELS = [0, 1, 15, 30, 60];  // 分鐘：沒讀、15 分以內、半小時以內、一小時以內、更多
+const levelOf = (s) => LEVELS.filter((m) => s / 60 >= m && s > 0).length - (s > 0 ? 1 : 0);
+let statDays = 30, heatBack = 0, reading = null;
+
+async function drawWeek() {
+  reading = await api(`/api/me/reading?days=30&today=${localDay(new Date())}`).catch(() => null);
+  if (!reading) return;
+  const t = new Date(), wk = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6)), sum = wk.reduce((a, d) => a + (reading.daily[dayKey(d)] || 0), 0);
+  $("#uWeek").innerHTML = wk.map((d) => `<i class="lv${levelOf(reading.daily[dayKey(d)] || 0)}"></i>`).join("");
+  $("#uLead").textContent = sum ? `這 7 天讀了 ${dur(sum, false)}` : "這 7 天還沒有閱讀紀錄";
+  $("#uSub").textContent = `${reading.streak ? `連續 ${reading.streak} 天，` : ""}看閱讀紀錄與 API 用量`;
+}
+
+$("#statDays").onclick = (e) => {
+  const b = e.target.closest("[data-d]"); if (!b) return;
+  statDays = +b.dataset.d;
+  $$("#statDays button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  drawStats();
+};
+
+async function drawStats() {
+  const el = $("#statsView"), days = statDays;
+  if (!el.innerHTML) el.innerHTML = '<p class="muted small">讀取中…</p>';
+  let r, u;
+  try { [r, u] = await Promise.all([api(`/api/me/reading?days=${days}&today=${localDay(new Date())}`), api(`/api/me/usage?days=${days}`)]); }
+  catch (e) { el.innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`; return; }
+  if (days !== statDays) return;
+  reading = r;
+  const today = new Date(), wk = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)), diff = r.total - r.prev;
+  const { orig, tr } = r.per_page, slow = Math.max(orig, tr), mins = (s) => (s / 60).toFixed(1);
+  const topics = r.topics.slice(0, 3), rest = r.topics.slice(3).reduce((a, x) => a + x.s, 0), parts = rest ? [...topics, { name: `其他 ${r.topics.length - 3} 個主題`, s: rest, other: true }] : topics;
+  el.innerHTML = `${$("#setTrack").checked ? "" : '<p class="unote uoff">現在沒有在記錄閱讀時間，下面是以前的紀錄。</p>'}
+    <div class="ucells">
+      <section><h3>總閱讀時間</h3><p class="ubig">${dur(r.total)}</p>
+        <p class="unote">${r.total ? `讀了 ${r.papers} 篇、${num(r.pages)} 頁` : "打開論文閱讀就會開始計時"}</p>
+        <p class="unote">${r.prev ? `比前 ${days} 天${diff >= 0 ? "多" : "少"} ${dur(Math.abs(diff), false)}` : "&nbsp;"}</p></section>
+      <section><h3>平均每頁</h3><p class="ubig">${r.per_page.all ? `<b>${mins(r.per_page.all)}</b><i>分鐘</i>` : "<b>—</b>"}</p>
+        ${orig && tr ? `<dl class="ucmp"><dt>原文</dt><dd><i style="width:${100 * orig / slow}%"></i></dd><dd>${mins(orig)}</dd><dt>開譯文</dt><dd><i style="width:${100 * tr / slow}%"></i></dd><dd>${mins(tr)}</dd></dl>` : '<p class="unote">有開過譯文之後，這裡會比較兩種速度</p>'}</section>
+      <section><h3>連續閱讀</h3><p class="ubig"><b>${r.streak}</b><i>天</i></p>
+        <ol class="uweekbig">${wk.map((d) => { const s = r.daily[dayKey(d)] || 0; return `<li data-tip="${tipDay(d, s)}"><i class="${s ? "on" : ""}"></i>${WD[d.getDay()]}</li>`; }).join("")}</ol>
+        <p class="unote">最長連續 ${r.best} 天，共 ${r.active} 個閱讀日</p></section>
+    </div>
+    <div class="urow">
+      <section class="uheat"><header><div><h3>活躍度</h3><p class="unote" id="heatSpan"></p></div>
+          <span><button type="button" class="icon" id="heatPrev" aria-label="更早"><svg aria-hidden="true"><use href="#i-back"/></svg></button><button type="button" class="icon" id="heatNext" aria-label="更近"><svg aria-hidden="true"><use href="#i-back"/></svg></button></span></header>
+        <div id="heat"></div>
+        <p class="ukey"><span>少</span>${[0, 1, 2, 3, 4].map((l) => `<i class="lv${l}"></i>`).join("")}<span>多</span></p></section>
+      <section class="uwhere"><h3>時間花在哪</h3><p class="unote">依研究主題</p>
+        ${r.total ? donut(parts, r.total) : '<p class="unote unone">開始讀論文後，這裡會分出每個主題的時間。</p>'}
+        <ul class="urank time">${parts.map((x, i) => `<li><i class="dot p${x.other ? "x" : i}"></i><span>${escapeHTML(x.name)}</span><b>${Math.round(100 * x.s / r.total)}%</b></li>`).join("")}</ul></section>
+    </div>
+    <div class="uapi"><header><h3>API 用量</h3><p class="unote">只算你自己的呼叫</p></header>${u.total.calls ? apiCells(u, days) : '<p class="unote">這段期間還沒有呼叫模型。</p>'}</div>`;
+  heatBack = 0; drawHeat();
+  $("#heatPrev").onclick = () => { heatBack++; drawHeat(); };
+  $("#heatNext").onclick = () => { heatBack--; drawHeat(); };
+}
+const tipDay = (d, s) => `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${s ? `讀了 ${dur(s, false)}` : "沒有閱讀"}`;
+
+/** 每欄一週、每列星期幾，一次看 30 週 */
+function drawHeat() {
+  const W = 30, now = new Date(), end = addDays(now, 6 - now.getDay() - heatBack * W * 7), start = addDays(end, 1 - W * 7);
+  let cells = "", months = "", lastM = -1;
+  for (let w = 0; w < W; w++) {
+    const first = addDays(start, w * 7);
+    if (first.getMonth() !== lastM && first.getDate() <= 7) { months += `<span style="grid-column:${w + 2}">${first.getMonth() + 1}月</span>`; lastM = first.getMonth(); }
+    for (let k = 0; k < 7; k++) {
+      const d = addDays(first, k), s = reading.daily[dayKey(d)] || 0;
+      cells += d > now ? `<i style="grid-area:${k + 2}/${w + 2}" class="no"></i>` : `<i style="grid-area:${k + 2}/${w + 2}" class="lv${levelOf(s)}" data-tip="${tipDay(d, s)}"></i>`;
+    }
+  }
+  $("#heat").innerHTML = `<div class="hgrid" role="img" aria-label="每天閱讀時間">${months}${[1, 3, 5].map((k) => `<b style="grid-row:${k + 2}">${WD[k]}</b>`).join("")}${cells}</div>`;
+  $("#heat").scrollLeft = 1e5;  // 窄螢幕先看最近的日子
+  $("#heatSpan").textContent = `每天讀了多久，${start.getFullYear()}/${start.getMonth() + 1}/${start.getDate()} 到${heatBack ? ` ${end.getFullYear()}/${end.getMonth() + 1}/${end.getDate()}` : "今天"}`;
+  $("#heatNext").disabled = !heatBack;
+  $("#heatPrev").disabled = !Object.keys(reading.daily).some((k) => k < dayKey(start));
+}
+
+function donut(parts, total) {
+  const R = 46, C = 2 * Math.PI * R; let at = 0;
+  return `<svg class="udonut" viewBox="0 0 120 120" role="img" aria-label="${parts.map((x) => `${escapeHTML(x.name)} ${Math.round(100 * x.s / total)}%`).join("、")}">${parts.map((x, i) => {
+    const len = C * x.s / total, a = `<circle class="p${x.other ? "x" : i}" cx="60" cy="60" r="${R}" stroke-dasharray="${Math.max(0, len - 2)} ${C}" stroke-dashoffset="${-at}" data-tip="${escapeHTML(x.name)}：${dur(x.s, false)}"/>`;
+    at += len; return a; }).join("")}<text x="60" y="58">${total < 3600 ? Math.max(1, Math.round(total / 60)) : (total / 3600).toFixed(total < 36e4 ? 1 : 0)}</text><text class="s" x="60" y="74">${total < 3600 ? "分鐘" : "小時"}</text></svg>`;
+}
+
+function apiCells(u, days) {
+  const t = u.total, by = new Map();
+  for (const x of u.daily_model || []) by.set(x.day, (by.get(x.day) || 0) + (x.tokens || 0));
+  const list = Array.from({ length: days }, (_, i) => addDays(new Date(), i - days + 1)), top = Math.max(1, ...by.values()), peak = [...by].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const rank = (head, rows, name) => `<section><h4>${head}</h4><ul class="urank api">${rows.slice(0, 5).map((x) => `<li><span>${escapeHTML(name(x))}</span><em>${compact(x.tokens)}</em><b>${Math.round(100 * (x.tokens || 0) / t.tokens)}%</b><s style="width:${100 * (x.tokens || 0) / (rows[0].tokens || 1)}%"></s></li>`).join("")}</ul></section>`;
+  return `<dl class="ustat"><div><dt>Tokens</dt><dd>${compact(t.tokens)}</dd></div><div><dt>呼叫</dt><dd>${num(t.calls)}</dd></div><div><dt>快取命中</dt><dd>${hitRate(t)}</dd></div>
+      <div data-tip="依內建價目表估算；自架與未列價的模型不計"><dt>估算花費</dt><dd>${usd(t.cost)}</dd></div></dl>
+    <ol class="ubars" style="--n:${days}" aria-label="每天的 tokens">${list.map((d, i) => { const k = dayKey(d), v = by.get(k) || 0; return `<li data-tip="${d.getMonth() + 1}/${d.getDate()}：${num(v)} tokens"><i style="height:${v ? Math.max(3, Math.round(123 * v / top / 5) * 5 + 3) : 0}px"></i>${k === peak ? `<em>${compact(v)}</em>` : ""}${(list.length - 1 - i) % Math.ceil(days / 6) === 0 ? `<span>${d.getMonth() + 1}/${d.getDate()}</span>` : ""}</li>`; }).join("")}</ol>
+    <div class="uranks">${rank("功能", u.by_task, (x) => TASK_NAMES[x.task] || x.task)}${rank("模型", u.by_model, (x) => x.model)}${rank("論文", u.top_papers, (x) => x.title || "（已刪除）")}</div>`;
+}
+// 圖上的提示：方格、圓環、長條共用一個
+const uTip = document.createElement("div"); uTip.className = "utip"; uTip.hidden = true; $("#setDlg").append(uTip);
+$("#statsView").addEventListener("pointermove", (e) => {
+  const t = e.target.closest("[data-tip]"); uTip.hidden = !t; if (!t) return;
+  uTip.textContent = t.dataset.tip;
+  const d = $("#setDlg").getBoundingClientRect(), w = uTip.offsetWidth;
+  uTip.style.left = `${Math.min(d.width - w - 8, Math.max(8, e.clientX - d.left - w / 2))}px`; uTip.style.top = `${e.clientY - d.top - 40}px`;
+});
+$("#statsView").addEventListener("pointerleave", () => { uTip.hidden = true; });
+$(".set-body").addEventListener("scroll", () => { uTip.hidden = true; });
 
 /* ---------------- 回報問題（所有人，docs/admin.md） ---------------- */
 let reportCtx = {};

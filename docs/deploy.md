@@ -11,14 +11,14 @@ Ingress（Traefik，TLS）
           ├ Secret lantern-secrets（client secret、session secret、模型 key）
           └ PVC lantern-data → /data（SQLite、PDF、縮圖）
 ```
-- **單副本**：SQLite 只能單寫者；Wiki 更新、整篇翻譯等背景工作在程序記憶體。多副本前要先換 Postgres 與工作佇列。
+- **單副本**：SQLite 只能單寫者；Wiki 更新等背景工作在程序記憶體。多副本前要先換 Postgres 與工作佇列。
 - **Pod 重啟**：背景工作會中斷，已完成的部分（已翻的頁、已整理的論文）保留，重按會續做。
 - **映像唯讀**：只有 `/data`（PVC）與 `/tmp`（emptyDir）可寫；以 uid 10001 執行，drop 所有 capabilities。
 
 ## 1. 建映像
 ```bash
-docker build -t REGISTRY/lantern:0.5.0 .
-docker push REGISTRY/lantern:0.5.0
+docker build -t REGISTRY/lantern:0.5.1 .
+docker push REGISTRY/lantern:0.5.1
 ```
 目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
 

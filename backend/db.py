@@ -8,6 +8,8 @@
 - messages    ：每篇論文的聊天紀錄
 - users / workspaces / workspace_papers：使用者、各自的 workspace、論文 ↔ workspace（多對多）
 - wiki_pages / wiki_ingested / wiki_messages：workspace 的 LLM wiki 頁面、已整理過的論文、wiki 問答紀錄（規格見 docs/wiki.md）
+- wiki_edited / wiki_versions / wiki_rules：使用者改過哪些頁、換掉的舊內容、每個 workspace 的整理方式
+- reading     ：每人每天在每一頁讀了幾秒，只有本人看得到（docs/usage.md）
 - notes       ：使用者自己寫的論文筆記，每人每篇一份（規格見 docs/notes-design.md）
 - events      ：WARNING 以上的日誌（backend/log.py 寫入，見 docs/logging.md）
 - issue_state ：後台標成「處理好了」的問題，until＝處理到哪個時間（docs/admin.md）
@@ -23,7 +25,7 @@ import uuid
 from bisect import bisect_right
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from . import config
 
@@ -67,6 +69,17 @@ CREATE TABLE IF NOT EXISTS wiki_ingested (
 );
 CREATE TABLE IF NOT EXISTS wiki_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, role TEXT, content TEXT, created REAL
+);
+-- 這三張另開，不加欄位在 wiki_pages／workspaces 上：退回 0.5.0 時舊程式照樣能寫入
+CREATE TABLE IF NOT EXISTS wiki_edited (workspace_id TEXT, slug TEXT, edited REAL, PRIMARY KEY (workspace_id, slug));
+CREATE TABLE IF NOT EXISTS wiki_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, slug TEXT, title TEXT, markdown TEXT, mine INTEGER, saved REAL
+);
+CREATE INDEX IF NOT EXISTS wiki_versions_page ON wiki_versions(workspace_id, slug);
+CREATE TABLE IF NOT EXISTS wiki_rules (workspace_id TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS reading (
+  user_id TEXT, paper_id TEXT, day TEXT, page INTEGER, tr INTEGER, secs REAL,
+  PRIMARY KEY (user_id, day, paper_id, page, tr)
 );
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, paper_id TEXT NOT NULL, markdown TEXT DEFAULT '', created REAL, updated REAL
@@ -122,6 +135,15 @@ def init() -> None:
             c.execute("ALTER TABLE papers ADD COLUMN sha256 TEXT")
         if "ctx" not in {r["name"] for r in c.execute("PRAGMA table_info(messages)")}:
             c.execute("ALTER TABLE messages ADD COLUMN ctx TEXT DEFAULT ''")
+        if "papers" not in {r["name"] for r in c.execute("PRAGMA table_info(wiki_messages)")}:  # 這一題只看哪幾篇；NULL＝全部
+            c.execute("ALTER TABLE wiki_messages ADD COLUMN papers TEXT")
+        # 0.5.1：「加入論文後自動整理 Wiki」從使用者設定搬到各個 workspace；整篇自動翻譯拿掉
+        for r in c.execute("SELECT id, settings FROM users WHERE settings LIKE '%\"auto_%'").fetchall():
+            s = json.loads(r["settings"])
+            if s.pop("auto_wiki", False):
+                c.execute("INSERT OR IGNORE INTO wiki_rules SELECT id, ? FROM workspaces WHERE user_id=?", (json.dumps({"auto": True}), r["id"]))
+            s.pop("auto_translate", None)
+            c.execute("UPDATE users SET settings=? WHERE id=?", (json.dumps(s, ensure_ascii=False), r["id"]))
         # annotations 加上中英對齊結果（譯文裡對應的那段，docs/reader.md）
         if "align" not in {r["name"] for r in c.execute("PRAGMA table_info(annotations)")}:
             c.execute("ALTER TABLE annotations ADD COLUMN align TEXT DEFAULT 'null'")
@@ -511,10 +533,11 @@ def delete_user_data(uid: str) -> list[str]:
             c.execute("DELETE FROM workspace_papers WHERE paper_id=?", (pid,))
             c.execute("DELETE FROM wiki_ingested WHERE paper_id=?", (pid,))
         for wid in wids:
-            for t in ("workspace_papers", "wiki_pages", "wiki_ingested", "wiki_messages"):
+            for t in WS_TABLES:
                 c.execute(f"DELETE FROM {t} WHERE workspace_id=?", (wid,))
             c.execute("DELETE FROM workspaces WHERE id=?", (wid,))
         c.execute("DELETE FROM notes WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM reading WHERE user_id=?", (uid,))
         c.execute("DELETE FROM users WHERE id=?", (uid,))
     return pids
 
@@ -705,6 +728,7 @@ def save_note(uid: str, pid: str, markdown: str, base_updated: float | None) -> 
 
 
 # ---------- workspaces ----------
+WS_TABLES = ("workspace_papers", "wiki_pages", "wiki_ingested", "wiki_messages", "wiki_edited", "wiki_versions", "wiki_rules")
 _WS = ("SELECT w.id, w.name, w.created, COUNT(wp.paper_id) AS count FROM workspaces w "
        "LEFT JOIN workspace_papers wp ON wp.workspace_id = w.id ")
 
@@ -750,7 +774,7 @@ def rename_workspace(wid: str, name: str) -> None:
 def delete_workspace(wid: str) -> None:
     with conn() as c:
         c.execute("DELETE FROM workspaces WHERE id=?", (wid,))
-        for t in ("workspace_papers", "wiki_pages", "wiki_ingested", "wiki_messages"):
+        for t in WS_TABLES:
             c.execute(f"DELETE FROM {t} WHERE workspace_id=?", (wid,))
 
 
@@ -767,22 +791,70 @@ def remove_from_workspace(wid: str, pid: str) -> None:
 # ---------- workspace wiki ----------
 def wiki_pages(wid: str) -> list[dict]:
     with conn() as c:
-        rows = c.execute("SELECT slug, title, updated FROM wiki_pages WHERE workspace_id=? "
-                         "ORDER BY slug != 'index', title", (wid,)).fetchall()
+        rows = c.execute("SELECT p.slug, p.title, p.updated, e.edited FROM wiki_pages p LEFT JOIN wiki_edited e USING (workspace_id, slug) "
+                         "WHERE workspace_id=? ORDER BY slug != 'index', title", (wid,)).fetchall()
     return [dict(r) for r in rows]
 
 
 def wiki_page(wid: str, slug: str) -> dict | None:
     with conn() as c:
-        r = c.execute("SELECT slug, title, markdown, sources, updated FROM wiki_pages "
-                      "WHERE workspace_id=? AND slug=?", (wid, slug)).fetchone()
+        r = c.execute("SELECT p.slug, p.title, p.markdown, p.sources, p.updated, e.edited FROM wiki_pages p "
+                      "LEFT JOIN wiki_edited e USING (workspace_id, slug) WHERE workspace_id=? AND slug=?", (wid, slug)).fetchone()
     return {**dict(r), "sources": json.loads(r["sources"] or "[]")} if r else None
 
 
-def wiki_save(wid: str, slug: str, title: str, markdown: str, sources: list[str]) -> None:
+WIKI_KEEP = 20  # 每頁留幾份舊內容；最近一份 AI 寫的另外留著，改再多次都換得回去
+
+
+def wiki_save(wid: str, slug: str, title: str, markdown: str, sources: list[str], mine: bool = False, base: float | None = None) -> bool:
+    """存一頁，被換掉的內容留在 wiki_versions。
+    mine：這份內容是使用者的（之後更新 Wiki 不會重寫它）。base：讀到時的 updated；這段期間有人改過就不存，回 False。"""
     with conn() as c:
-        c.execute("INSERT OR REPLACE INTO wiki_pages VALUES (?,?,?,?,?,?)",
-                  (wid, slug, title, markdown, json.dumps(sources), time.time()))
+        c.execute("BEGIN IMMEDIATE")  # 比對和寫入之間不能被別人插進來
+        old = c.execute("SELECT p.title, p.markdown, p.updated, e.edited FROM wiki_pages p LEFT JOIN wiki_edited e USING (workspace_id, slug) "
+                        "WHERE workspace_id=? AND slug=?", (wid, slug)).fetchone()
+        if base is not None and (not old or old["updated"] != base):
+            return False
+        now = max(time.time(), (old["updated"] if old else 0) + 1e-3)
+        if old and old["markdown"] != markdown:
+            c.execute("INSERT INTO wiki_versions (workspace_id, slug, title, markdown, mine, saved) VALUES (?,?,?,?,?,?)",
+                      (wid, slug, old["title"], old["markdown"], int(bool(old["edited"])), old["edited"] or old["updated"]))
+            c.execute("DELETE FROM wiki_versions WHERE workspace_id=? AND slug=? AND id NOT IN "
+                      "(SELECT id FROM wiki_versions WHERE workspace_id=? AND slug=? ORDER BY id DESC LIMIT ?) AND id IS NOT "
+                      "(SELECT MAX(id) FROM wiki_versions WHERE workspace_id=? AND slug=? AND NOT mine)", (wid, slug, wid, slug, WIKI_KEEP, wid, slug))
+        c.execute("INSERT OR REPLACE INTO wiki_pages (workspace_id, slug, title, markdown, sources, updated) VALUES (?,?,?,?,?,?)",
+                  (wid, slug, title, markdown, json.dumps(sources), now))
+        if mine:
+            c.execute("INSERT OR REPLACE INTO wiki_edited VALUES (?,?,?)", (wid, slug, now))
+        else:
+            c.execute("DELETE FROM wiki_edited WHERE workspace_id=? AND slug=?", (wid, slug))
+    return True
+
+
+def wiki_delete(wid: str, slug: str) -> None:
+    with conn() as c:
+        for t in ("wiki_pages", "wiki_edited", "wiki_versions"):
+            c.execute(f"DELETE FROM {t} WHERE workspace_id=? AND slug=?", (wid, slug))
+
+
+def wiki_versions(wid: str, slug: str) -> list[dict]:
+    """這一頁以前的內容，新的在前。"""
+    with conn() as c:
+        rows = c.execute("SELECT id, title, markdown, mine, saved FROM wiki_versions WHERE workspace_id=? AND slug=? ORDER BY id DESC",
+                         (wid, slug)).fetchall()
+    return [{**dict(r), "mine": bool(r["mine"])} for r in rows]
+
+
+def wiki_rules(wid: str) -> dict:
+    """這個 workspace 的整理方式：{length, parts, note, auto}，沒設過就是空的。"""
+    with conn() as c:
+        r = c.execute("SELECT value FROM wiki_rules WHERE workspace_id=?", (wid,)).fetchone()
+    return json.loads(r["value"]) if r else {}
+
+
+def set_wiki_rules(wid: str, rules: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO wiki_rules VALUES (?,?)", (wid, json.dumps(rules, ensure_ascii=False)))
 
 
 def wiki_pending(wid: str) -> list[str]:
@@ -809,17 +881,17 @@ def wiki_backlinks(uid: str, pid: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def add_wiki_message(wid: str, role: str, content: str) -> None:
+def add_wiki_message(wid: str, role: str, content: str, papers: list[str] | None = None) -> None:
     with conn() as c:
-        c.execute("INSERT INTO wiki_messages (workspace_id, role, content, created) VALUES (?,?,?,?)",
-                  (wid, role, content, time.time()))
+        c.execute("INSERT INTO wiki_messages (workspace_id, role, content, created, papers) VALUES (?,?,?,?,?)",
+                  (wid, role, content, time.time(), json.dumps(papers) if papers else None))
 
 
 def list_wiki_messages(wid: str, limit: int = 50) -> list[dict]:
     with conn() as c:
-        rows = c.execute("SELECT id, role, content FROM wiki_messages WHERE workspace_id=? ORDER BY id DESC LIMIT ?",
+        rows = c.execute("SELECT id, role, content, papers FROM wiki_messages WHERE workspace_id=? ORDER BY id DESC LIMIT ?",
                          (wid, limit)).fetchall()
-    return [dict(r) for r in reversed(rows)]
+    return [{**dict(r), "papers": json.loads(r["papers"]) if r["papers"] else None} for r in reversed(rows)]
 
 
 def delete_wiki_exchange(wid: str, mid: int) -> bool:
@@ -835,6 +907,65 @@ def delete_wiki_exchange(wid: str, mid: int) -> bool:
 def clear_wiki_messages(wid: str) -> None:
     with conn() as c:
         c.execute("DELETE FROM wiki_messages WHERE workspace_id=?", (wid,))
+
+
+# ---------- 閱讀時間（docs/usage.md）：只有本人看得到，後台沒有任何地方會列出來 ----------
+READ_PAGE_MIN = 10  # 停不到 10 秒是翻過去，不算讀了這一頁
+READ_DAY_MIN = 60  # 一天讀滿 1 分鐘才算閱讀日
+READ_COMPARE_MIN = 5  # 原文、開譯文各要讀過 5 頁才比較，太少沒有意義
+
+
+def add_reading(uid: str, pid: str, day: str, spans: list[tuple[int, bool, float]]) -> None:
+    """spans：[(頁, 有沒有開譯文, 秒數)]，同一天同一頁累加。"""
+    with conn() as c:
+        c.executemany("INSERT INTO reading (user_id, paper_id, day, page, tr, secs) VALUES (?,?,?,?,?,?) "
+                      "ON CONFLICT DO UPDATE SET secs = MIN(secs + excluded.secs, 86400)",
+                      [(uid, pid, day, page, int(tr), secs) for page, tr, secs in spans])
+
+
+def reading_report(uid: str, days: int, today: date) -> dict:
+    """個人最近 days 天的閱讀時間。日期是使用者當地的日子（前端回報時帶上）。刪掉的論文時間仍算在總數裡，歸到「未分類」。"""
+    lo, prev = (today - timedelta(days=days - 1)).isoformat(), (today - timedelta(days=days * 2 - 1)).isoformat()
+    with conn() as c:
+        daily = {r["day"]: round(r["s"]) for r in c.execute("SELECT day, SUM(secs) s FROM reading WHERE user_id=? GROUP BY day ORDER BY day", (uid,))}
+        rows = c.execute("SELECT paper_id, page, tr, SUM(secs) s FROM reading WHERE user_id=? AND day>=? AND day<=? GROUP BY paper_id, page, tr",
+                         (uid, lo, today.isoformat())).fetchall()
+        homes: dict[str, list[tuple[str, str]]] = {}
+        for r in c.execute("SELECT wp.paper_id, w.id, w.name FROM workspace_papers wp JOIN workspaces w ON w.id=wp.workspace_id WHERE w.user_id=?", (uid,)):
+            homes.setdefault(r["paper_id"], []).append((r["id"], r["name"]))
+    pages: dict[tuple, float] = Counter()
+    by_mode: dict[int, list[float]] = {0: [], 1: []}
+    topics: dict[tuple[str, str], float] = Counter()
+    for r in rows:
+        pages[(r["paper_id"], r["page"])] += r["s"]
+        if r["s"] >= READ_PAGE_MIN:
+            by_mode[r["tr"]].append(r["s"])
+        for home in (where := homes.get(r["paper_id"]) or [("", "未分類")]):
+            topics[home] += r["s"] / len(where)  # 放在好幾個主題的論文平分，加起來才等於總時間
+    read = [s for s in pages.values() if s >= READ_PAGE_MIN]
+
+    def mean(x: list[float]) -> float:
+        return sum(x) / len(x) if x else 0
+
+    enough = min(map(len, by_mode.values())) >= READ_COMPARE_MIN
+    on = {date.fromisoformat(d) for d, s in daily.items() if s >= READ_DAY_MIN}
+    best = run = 0
+    for d in sorted(on):
+        run = run + 1 if d - timedelta(days=1) in on else 1
+        best = max(best, run)
+    last = today if today in on else today - timedelta(days=1)  # 今天還沒讀，昨天的連續不算斷
+    streak = 0
+    while last - timedelta(days=streak) in on:
+        streak += 1
+    return {
+        "total": sum(s for d, s in daily.items() if lo <= d <= today.isoformat()),
+        # 紀錄不夠長就不比，免得把「還沒開始記」當成「沒讀」
+        "prev": sum(s for d, s in daily.items() if prev <= d < lo) if daily and min(daily) <= prev else 0,
+        "papers": len({p for p, _ in pages}), "pages": len(read),
+        "per_page": {"all": mean(read), "orig": mean(by_mode[0]) if enough else 0, "tr": mean(by_mode[1]) if enough else 0},
+        "streak": streak, "best": best, "active": len(on), "daily": daily,
+        "topics": [{"name": n, "s": round(s)} for (_, n), s in topics.most_common()],
+    }
 
 
 # ---------- chunks ----------

@@ -23,5 +23,5 @@ ENV PATH=/app/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     DATA_DIR=/data FORWARDED_ALLOW_IPS="*"
 USER 10001
 EXPOSE 7800
-# 單一 worker：SQLite 單寫者，背景工作（Wiki 更新、整篇翻譯）在程序記憶體裡
+# 單一 worker：SQLite 單寫者，背景工作（Wiki 更新）在程序記憶體裡
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "7800", "--proxy-headers", "--timeout-graceful-shutdown", "20"]

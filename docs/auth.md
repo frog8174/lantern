@@ -38,7 +38,7 @@ Lantern 後端 ──(3) code 換 token（client secret + PKCE verifier）──
 ## k8s 部署要一起處理的事（不處理會壞）
 1. **反向代理標頭**：uvicorn 加 `--proxy-headers --forwarded-allow-ips=<ingress 網段>`，否則 redirect URI 變成 http。
 2. **SQLite 與多副本**：SQLite 只能單寫者 → **replicas: 1** + PVC（`DATA_DIR`）；要多副本得先換 Postgres。
-3. **背景工作在記憶體**：Wiki 更新、整篇翻譯、書目預取都在程序內（`_wiki_jobs`、`_translating`…），Pod 重啟會中斷（已保存的部分不會掉，重按會續做）。單副本可接受；多副本前要改成工作佇列。
+3. **背景工作在記憶體**：Wiki 更新、書目預取都在程序內（`_wiki_jobs`、`_fetching_bib`…），Pod 重啟會中斷（已保存的部分不會掉，重按會續做）。單副本可接受；多副本前要改成工作佇列。
 4. **Secrets**：`OIDC_CLIENT_SECRET`、`SESSION_SECRET`、模型 API key 放 k8s Secret，不進映像檔。
 5. **健康檢查**：`/api/health` 目前會真的打模型（花錢、慢）→ 加一個不打模型的 `/api/livez` 給 probe。
 
