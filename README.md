@@ -1,6 +1,6 @@
 <p align="center">
   <img src="docs/assets/hero.webp" alt="Lantern：一盞馬燈照著靠在石頭上休息的薛西弗斯。讀論文，有問題就問，點一下答案就回到原文。" width="100%">
-</p>
+<br><b><a href="https://frog8174.github.io/lantern/">線上試用</a></b>（回答為預先錄製）</p>
 
 <p align="center">
   <a href="https://github.com/frog8174/lantern/actions/workflows/ci.yml"><img src="https://github.com/frog8174/lantern/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
