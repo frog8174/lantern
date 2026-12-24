@@ -1,0 +1,447 @@
+{
+ "GET /api/papers": {
+  "type": "application/json",
+  "status": 200,
+  "body": "[{\"id\":\"ea7437443423\",\"filename\":\"leaf-only-sam.pdf\",\"title\":\"Leaf only SAM: A segment anything pipeline for zero-shot automated leaf segmentation\",\"created\":1798072561.113517,\"tags\":[],\"note\":\"\",\"starred\":false,\"added\":1798072561.113517,\"tr_total\":6,\"tr_done\":0,\"year\":2024,\"byline\":\"Williams, Macfarlane, Britten，Smart Agricultural Technology 2024\",\"fetching_bib\":false}]"
+ },
+ "GET /api/papers/ea7437443423/suggestions": {
+  "type": "application/json",
+  "status": 200,
+  "body": "[\"How much less accurate is it than Mask R-CNN, and why still use it?\",\"How does it get rid of things that are not leaves?\",\"What are the limitations of this method?\"]"
+ },
+ "POST /api/papers/ea7437443423/chat {\"question\":\"How much less accurate is it than Mask R-CNN, and why still use it?\",\"page\":0}": {
+  "type": "text/event-stream; charset=utf-8",
+  "status": 200,
+  "body": "data: {\"t\":\"## Accuracy Gap Between Leaf Only SAM and Mask R-CNN\\n\\nOn the test dataset, Leaf Only SAM achieves an AP50 of 73.9 and AR50 of 73.1, compared to 84.4 and 87.9 respectively for the fine-tuned Mask R-CNN (ResNet-50-FPN) [p.4]. This represents a reduction of just over 10% in both precision and recall [p.5]. The Dice-Sørensen coefficient (DSC) is also lower: 0.700 for Leaf Only SAM versus 0.871 for Mask R-CNN [p.4]. In terms of correlation with physical leaf area and dry mass, Leaf Only SAM achieves $r = 0.74$ and $r = 0.625$, while Mask R-CNN achieves $r = 0.936$ and $r = 0.930$ [p.4][p.5].\\n\\n## Why Still Use It\\n\\nThe primary reason is that Leaf Only SAM requires **no training data or manual annotation** whatsoever [p.1]. The fine-tuned Mask R-CNN needs a manually annotated dataset for training, whereas Leaf Only SAM operates as a zero-shot method [p.1][p.5]. The authors argue that the small reduction in accuracy is outweighed by the removal of the need for specific manual annotation of data for each new application [p.5]. When confronted with a novel dataset, it would be possible to adjust a few hyperparameters to produce good results without requiring a manually annotated dataset [p.5]. This is particularly valuable in plant phenotyping where there is limited high-quality annotated data available, and for minor crops or growing settings where creating annotated training data would be costly [p.1][p.5].\"}\n\ndata: {\"read\": {\"whole\": true, \"pages\": 6, \"parts\": []}, \"doubt\": [{\"i\": 4, \"page\": 5, \"nums\": [\"0.74\"], \"on\": [4]}]}\n\ndata: [DONE]\n\n"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"On the test dataset, Leaf Only SAM achieves an AP50 of 73.9 and AR50 of 73.1, compared to 84.4 and 87.9 respectively for the fine-tuned Mask R-CNN (ResNet-50-FPN)\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"This represents a reduction of just over 10% in both precision and recall\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.38427888748359446,0.9368162746198555,0.4534108628293286],[0.5150428042565766,0.45013529301798516,0.936839139374728,0.5061247322650105]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"The Dice-Sørensen coefficient (DSC) is also lower: 0.700 for Leaf Only SAM versus 0.871 for Mask R-CNN\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"In terms of correlation with physical leaf area and dry mass, Leaf Only SAM achieves r=0.74r = 0.74r=0.74 and r=0.625r = 0.625r=0.625, while Mask R-CNN achieves r=0.936r = 0.936r=0.936 and r=0.930r = 0.930r=0.930\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5471317011223549,0.48497939403683094,0.7085479179978279],[0.5150428042565766,0.2197785996105659,0.9368404722976577,0.35483836238965605]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"In terms of correlation with physical leaf area and dry mass, Leaf Only SAM achieves r=0.74r = 0.74r=0.74 and r=0.625r = 0.625r=0.625, while Mask R-CNN achieves r=0.936r = 0.936r=0.936 and r=0.930r = 0.930r=0.930\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314424394663305,0.04239424905281045,0.1425607725703327,0.05552840791950352],[0.168284967541276,0.167821055326297,0.2985457708303556,0.1809552286116338],[0.08323883892364628,0.1786063354213324,0.1294207157960185,0.1917405087066692],[0.07323920624644596,0.18939161551636777,0.12034115239594947,0.20252578880170458],[0.168284967541276,0.18939161551636777,0.3615929228764641,0.20252578880170458],[0.08323883892364628,0.20017768383059456,0.118595279689269,0.21331185711593137],[0.07323920624644596,0.21096296392562994,0.12034115239594947,0.22409713721096675],[0.168284967541276,0.21096296392562994,0.4259725364559548,0.22409713721096675],[0.08323883892364628,0.22182052948797204,0.13716786892897181,0.24573998286834425]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"The primary reason is that Leaf Only SAM requires no training data or manual annotation whatsoever\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"The fine-tuned Mask R-CNN needs a manually annotated dataset for training, whereas Leaf Only SAM operates as a zero-shot method\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The fine-tuned Mask R-CNN needs a manually annotated dataset for training, whereas Leaf Only SAM operates as a zero-shot method\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.8644875879316183,0.48497395981257874,0.9336196401767857],[0.5150428042565766,0.06463880393851214,0.936839139374728,0.13377083215260663]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The authors argue that the small reduction in accuracy is outweighed by the removal of the need for specific manual annotation of data for each new application\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.2261372984014069,0.5858299834245907,0.24255546198603398],[0.5150428042565766,0.25249369482321476,0.9368272456008929,0.38748217182763117]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"When confronted with a novel dataset, it would be possible to adjust a few hyperparameters to produce good results without requiring a manually annotated dataset\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.2261372984014069,0.5858299834245907,0.24255546198603398],[0.5150428042565766,0.25249369482321476,0.9368272456008929,0.38748217182763117]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"This is particularly valuable in plant phenotyping where there is limited high-quality annotated data available, and for minor crops or growing settings where creating annotated training data would be costly\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5708465635604192,0.4849860073852133,0.7981201472131991]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"This is particularly valuable in plant phenotyping where there is limited high-quality annotated data available, and for minor crops or growing settings where creating annotated training data would be costly\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.2261372984014069,0.5858299834245907,0.24255546198603398],[0.5150428042565766,0.25249369482321476,0.9368272456008929,0.38748217182763117]]}"
+ },
+ "POST /api/papers/ea7437443423/chat {\"question\":\"How does it get rid of things that are not leaves?\",\"page\":3}": {
+  "type": "text/event-stream; charset=utf-8",
+  "status": 200,
+  "body": "data: {\"t\":\"## Post-Processing Steps to Remove Non-Leaf Objects\\n\\nLeaf Only SAM applies four sequential post-processing steps after the initial SAM segmentation to filter out non-leaf objects [p.2].\\n\\n**1. Green Pixels (colour check)**\\nThe original RGB images are converted to the HSV colour space. Masks are retained only if their mean hue is between 35 and 75 and their saturation is over 35, on the assumption that green objects belong to plant material [p.2]. This step has the biggest effect on improving precision, raising AP50 from 15.1 to 67.9 [p.4].\\n\\n**2. Not All (whole-plant removal)**\\nIf more than two masks remain after the colour check, a total mask of all pixels is generated. Any object with an Intersection over Union (IoU) greater than 90% with this total mask is assumed to be the entire plant and is removed [p.2]. This addresses SAM's ambiguity about object granularity, since segmenting the whole plant is technically a valid object [p.2].\\n\\n**3. Correct Shape (shape filter)**\\nFor each remaining object, the mask area is compared to the area of its minimum enclosing circle. If the ratio is less than 0.1, the object is clearly not leaf-shaped and is removed [p.2]. This threshold is deliberately lenient to accommodate partially occluded leaves and natural variation in leaf shape [p.2].\\n\\n**4. Remove Multi-Leaf Objects (duplicate removal)**\\nA sum of all mask objects is calculated, labelling each pixel by how many masks it belongs to. Any mask with a mean score over 1.5 is flagged as a potential duplicate. These are then checked: if they are 90% contained within other masks, they are removed as redundant multi-leaf detections [p.2][p.3].\\n\\nEach step incrementally increases precision, though with a slight reduction in recall, as some correctly segmented leaves are also removed [p.3][p.4].\"}\n\ndata: {\"read\": {\"whole\": true, \"pages\": 6, \"parts\": []}, \"doubt\": []}\n\ndata: [DONE]\n\n"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Leaf Only SAM applies four sequential post-processing steps after the initial SAM segmentation to filter out non-leaf objects\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.2894940878562184,0.5996191223994417,0.30591225144084544],[0.5150439833807068,0.31585152242037584,0.9368523660714927,0.4640538212981747]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Masks are retained only if their mean hue is between 35 and 75 and their saturation is over 35, on the assumption that green objects belong to plant material\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.460850536954138,0.9368402672325916,0.5695528459442124]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"This step has the biggest effect on improving precision, raising AP50 from 15.1 to 67.9\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.2258095507414025,0.2712500241271972,0.4675598343976552,0.28468162519569945],[0.07324283333480297,0.2878207561875014,0.4749288988149495,0.34416910431461956],[0.06314280849117021,0.8991913793889679,0.9368452913267115,0.9380386661116579],[0.515046803025366,0.6860481435054161,0.9368019200652271,0.712895581258593]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Any object with an Intersection over Union (IoU) greater than 90% with this total mask is assumed to be the entire plant and is removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.5662772376831523,0.9368550319173522,0.6881231209142851]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"This addresses SAM's ambiguity about object granularity, since segmenting the whole plant is technically a valid object\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.5662772376831523,0.9368550319173522,0.6881231209142851]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"If the ratio is less than 0.1, the object is clearly not leaf-shaped and is removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.6849197981205317,0.9368216063115746,0.8199072946571735]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"This threshold is deliberately lenient to accommodate partially occluded leaves and natural variation in leaf shape\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.6849197981205317,0.9368216063115746,0.8199072946571735]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"These are then checked: if they are 90% contained within other masks, they are removed as redundant multi-leaf detections\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.8167029721707871,0.9368523660714927,0.9385488169522033]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"These are then checked: if they are 90% contained within other masks, they are removed as redundant multi-leaf detections\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.7172101471936538,0.04240235713680955,0.93785646716775,0.05553672267072962],[0.06314280849117021,0.32334689095975644,0.4849766256584383,0.36612147019104974]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"Each step incrementally increases precision, though with a slight reduction in recall, as some correctly segmented leaves are also removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.515050186598957,0.5605596494677751,0.9368586205560093,0.7351184408916736]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Each step incrementally increases precision, though with a slight reduction in recall, as some correctly segmented leaves are also removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.2258095507414025,0.2712500241271972,0.4675598343976552,0.28468162519569945],[0.07324283333480297,0.2878207561875014,0.4749288988149495,0.34416910431461956],[0.06314280849117021,0.8991913793889679,0.9368452913267115,0.9380386661116579],[0.515046803025366,0.6860481435054161,0.9368019200652271,0.712895581258593]]}"
+ },
+ "POST /api/papers/ea7437443423/chat {\"question\":\"What are the limitations of this method?\",\"page\":3}": {
+  "type": "text/event-stream; charset=utf-8",
+  "status": 200,
+  "body": "data: {\"t\":\"## Limitations of Leaf Only SAM\\n\\n**Lower accuracy than fine-tuned models.** Leaf Only SAM achieves an AP50 of 73.9 and AR50 of 73.1 on the test set, compared to 84.4 and 87.9 for the fine-tuned Mask R-CNN (ResNet-50-FPN) [p.4]. The DSC is also lower at 0.700 versus 0.871 [p.4]. The correlation between Leaf Only SAM pixel counts and physical leaf area and dry mass ($r = 0.74$ and $r = 0.625$) is notably weaker than that of Mask R-CNN ($r = 0.936$ and $r = 0.930$) [p.4][p.5].\\n\\n**Cannot distinguish crop plants from weeds.** The method is a generalised leaf detecting method and would not be able to distinguish between crop plants and weeds growing around them [p.5].\\n\\n**Post-processing steps are crop-specific.** The steps introduced here are specific to the detection of leaves, and for other types of plants such as grasses and cereals the shape post-processing step would need to be altered [p.5].\\n\\n**Under-segmentation.** The Mask R-CNN methods generally have a high pixel count to Leaf Only SAM, which is also lower than manual image annotation, implying Leaf Only SAM is consistently under-segmenting the leaves [p.4].\\n\\n**Remaining false positives.** Of the false positives that remain after all post-processing steps, 37% were judged to actually be leaves (poor segmentations or small/occluded leaves missed by manual annotation), 23% were things not part of the plant, and 40% were plant material but not leaves [p.4].\\n\\n**Slight recall loss from post-processing.** The additional steps cause a slight reduction in recall, as some correctly segmented leaves are also removed [p.3][p.4].\\n\\n**DSC measures only mask accuracy, not classification.** For SAM-based methods, each ground truth mask is compared to the closest detected object since no classification labels are produced, so the DSC measures only the accuracy of the segmentation masks themselves, not the ability to determine whether objects are leaves or not [p.3].\"}\n\ndata: {\"read\": {\"whole\": true, \"pages\": 6, \"parts\": []}, \"doubt\": [{\"i\": 3, \"page\": 5, \"nums\": [\"0.74\"], \"on\": [4]}]}\n\ndata: [DONE]\n\n"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Leaf Only SAM achieves an AP50 of 73.9 and AR50 of 73.1 on the test set, compared to 84.4 and 87.9 for the fine-tuned Mask R-CNN (ResNet-50-FPN)\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"The DSC is also lower at 0.700 versus 0.871\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"The correlation between Leaf Only SAM pixel counts and physical leaf area and dry mass (r=0.74r = 0.74r=0.74 and r=0.625r = 0.625r=0.625) is notably weaker than that of Mask R-CNN (r=0.936r = 0.936r=0.936 and r=0.930r = 0.930r=0.930)\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5471317011223549,0.48497939403683094,0.7085479179978279]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The correlation between Leaf Only SAM pixel counts and physical leaf area and dry mass (r=0.74r = 0.74r=0.74 and r=0.625r = 0.625r=0.625) is notably weaker than that of Mask R-CNN (r=0.936r = 0.936r=0.936 and r=0.930r = 0.930r=0.930)\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314424394663305,0.04239424905281045,0.1425607725703327,0.05552840791950352],[0.168284967541276,0.167821055326297,0.2985457708303556,0.1809552286116338],[0.08323883892364628,0.1786063354213324,0.1294207157960185,0.1917405087066692],[0.07323920624644596,0.18939161551636777,0.12034115239594947,0.20252578880170458],[0.168284967541276,0.18939161551636777,0.3615929228764641,0.20252578880170458],[0.08323883892364628,0.20017768383059456,0.118595279689269,0.21331185711593137],[0.07323920624644596,0.21096296392562994,0.12034115239594947,0.22409713721096675],[0.168284967541276,0.21096296392562994,0.4259725364559548,0.22409713721096675],[0.08323883892364628,0.22182052948797204,0.13716786892897181,0.24573998286834425]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The method is a generalised leaf detecting method and would not be able to distinguish between crop plants and weeds growing around them\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.719488631072431,0.4849752927355085,0.8676909107253716]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The steps introduced here are specific to the detection of leaves, and for other types of plants such as grasses and cereals the shape post-processing step would need to be altered\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.8644875879316183,0.48497395981257874,0.9336196401767857],[0.5150428042565766,0.06463880393851214,0.936839139374728,0.13377083215260663]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"The Mask R-CNN methods generally have a high pixel count to Leaf Only SAM, which is also lower than manual image annotation, implying Leaf Only SAM is consistently under-segmenting the leaves\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5471317011223549,0.48497939403683094,0.7085479179978279],[0.5150428042565766,0.2197785996105659,0.9368404722976577,0.35483836238965605]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Of the false positives that remain after all post-processing steps, 37% were judged to actually be leaves (poor segmentations or small/occluded leaves missed by manual annotation), 23% were things not part of the plant, and 40% were plant material but not leaves\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.7172101471936538,0.04240235713680955,0.93785646716775,0.05553672267072962],[0.06314280849117021,0.3626337348432178,0.4849766769247048,0.550407309383415]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"The additional steps cause a slight reduction in recall, as some correctly segmented leaves are also removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.515050186598957,0.5605596494677751,0.9368586205560093,0.7351184408916736]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"The additional steps cause a slight reduction in recall, as some correctly segmented leaves are also removed\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.2258095507414025,0.2712500241271972,0.4675598343976552,0.28468162519569945],[0.07324283333480297,0.2878207561875014,0.4749288988149495,0.34416910431461956],[0.06314280849117021,0.8991913793889679,0.9368452913267115,0.9380386661116579],[0.515046803025366,0.6860481435054161,0.9368019200652271,0.712895581258593]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"For SAM-based methods, each ground truth mask is compared to the closest detected object since no classification labels are produced, so the DSC measures only the accuracy of the segmentation masks themselves, not the ability to determine whether objects are leaves or not\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314527568024697,0.8052748704878969,0.48493627910667914,0.8216930532973823],[0.06314527568024697,0.8298458543169458,0.4849469424901174,0.8594788971421633],[0.06314527568024697,0.8562032888811032,0.48497780478256847,0.9385492014493697]]}"
+ },
+ "GET /api/papers/ea7437443423/summary": {
+  "type": "text/event-stream; charset=utf-8",
+  "status": 200,
+  "body": "data: {\"t\":\"## 1. The paper in one sentence\\n\\nThe paper presents \\\"Leaf Only SAM\\\", a zero-shot pipeline that combines the Segment Anything Model (SAM) with four novel post-processing steps to segment potato leaves without any training data, and compares it against a fine-tuned Mask R-CNN on a new annotated potato leaf dataset [p.1][p.2].\\n\\n## 2. Research question and motivation\\n\\n- Plant phenotyping (the determination of plant performance and characteristics while plants are growing) is described as one of the main challenges facing plant breeding, and advances in phenotyping are needed at a similar rate to advances in genotyping, which have reduced costs and enabled increasingly large datasets [p.1].\\n- Counting leaf pixels in an image is generally assumed to be a good proxy for both leaf area and leaf mass, but occlusion increases as plants get larger, with lower leaves hidden by higher leaves [p.1].\\n- Leaf segmentation (LSC) and leaf counting (LCC) challenges have run for several years, and Mask R-CNN has been shown to perform well on such tasks via the Detectron2 framework [p.1].\\n- Prior work has tried to expand generalisability to other crops using image generation or domain adaptation; this study instead asks whether Segment Anything can produce a segmentation method in a new crop without training and fine-tuning, as an alternative solution to the generalisation problem [p.1].\\n- A key weakness of SAM is that it cannot determine the class of the objects it segments and will segment everything in an image, including background objects; the authors propose overcoming this with post-processing [p.2].\\n- Motivation for the new dataset: SAM's training data included the leaf counting and segmentation challenge dataset, so a novel, previously unpublished dataset ensures SAM has not previously seen the images and tests adaptability and generalisation [p.2].\\n\\n## 3. Method (key steps)\\n\\n- **Plant material and imaging:** 106 potato plants in two batches — 57 of variety Desiree and 49 of variety Voyager — propagated in tissue culture, planted in 10 × 10 cm pots, grown in a glasshouse; weekly top-down DSLR photographs taken roughly 80 cm above the plants on a common paper background; harvested plants had total leaf area measured in cm², leaf number counted, fresh mass weighed, then dry mass after 7 days in an oven at 50 °C; the experiment finished after 5 weeks [p.2].\\n- **Dataset:** 318 images of potato plants aged between 1 and 6 weeks; 128 manually annotated with the labelme software by marking points on leaf boundaries to create individual polygons (45 one-week-old Voyager, 34 three-week-old Desiree, 49 two-week-old Desiree); 32 of these images had corresponding harvested ground truth for leaf number, leaf area and leaf mass [p.2].\\n- **Splits:** random split into training (80/128, 62.5 %), validation (32/128, 25 %) and test (16/128, 12.5 %), giving 990 labelled leaf instances in training, 282 in validation and 199 in test; because SAM was not trained, both training and validation data were used for model development and only the test set was reserved for evaluation [p.2].\\n- **Base SAM:** SAM is prompted with a 32 × 32 grid of evenly spaced points for fully automatic masks, plus multilevel segmentation applied to an additional crop layer to improve detection of smaller objects; this output includes leaves plus many background objects and is called Base SAM [p.2].\\n- **Post-processing step 1 — \\\"Green pixels\\\":** convert RGB to HSV colour space and keep masks whose mean hue is between 35 and 75 and saturation is over 35 [p.2].\\n- **Post-processing step 2 — \\\"Not all\\\":** if more than two masks remain, build a total mask of all pixels and remove any object with Intersection over Union (IoU) greater than 90 % with it, as these are assumed to be the whole plant [p.2].\\n- **Post-processing step 3 — \\\"Correct shape\\\":** compare mask area to the area of the minimum enclosing circle and remove objects whose ratio is less than 0.1, as clearly not leaf shaped [p.2].\\n- **Post-processing step 4 — \\\"Remove multi-leaf Objects\\\":** sum all masks per pixel; any mask with a mean score over 1.5 is treated as a duplicate and removed if at least 90 % of its area is contained in other masks [p.2][p.3].\\n- **Baseline:** Mask R-CNN in Detectron2 with ResNet-50-FPN and ResNet-101-FPN backbones, trained over 2000 iterations on a single NVIDIA Quadro RTX 8000, batch size 16, images resampled to a maximum side length of 1333 pixels, with no augmentation (rotation, mirroring, etc.) used [p.3].\\n- **Metrics:** Average Precision (AP) and Average Recall (AR) in the COCO style — AP50:95/AR50:95 averaged over IoU thresholds $T \\\\in [0.5:0.05:0.95]$ and AP50/AR50 at $T = 0.50$ — plus the Dice-Sørensen coefficient (DSC), where\\n\\n$$DSC = (2 \\\\times TP)/(2 \\\\times TP + FP + FN)$$\\n\\n  For SAM-based methods each ground truth mask was compared to the closest detected object, since no classification labels are produced [p.3].\\n\\n## 4. Main results\\n\\n- **Test set, Leaf Only SAM:** AR50 73.1, AP50 73.9, AR50:95 60.3, AP50:95 58.3, DSC 0.700 [p.4].\\n- **Test set, Mask R-CNN ResNet-50-FPN:** AR50 87.9, AP50 84.4, AR50:95 69.8, AP50:95 65.4, DSC 0.871; **ResNet-101-FPN:** AR50 86.9, AP50 83.3, AR50:95 68.4, AP50:95 63.2, DSC 0.867 [p.4].\\n- **Test set, Base SAM:** AR50 74.3, AP50 15.1, AR50:95 59.6, AP50:95 11.7, DSC 0.729 [p.4].\\n- **Validation set:** Leaf Only SAM AR50 81.9, AP50 77.0, AR50:95 70.4, AP50:95 63.4, DSC 0.786; Base SAM AR50 81.9, AP50 11.6, AR50:95 70.5, AP50:95 9.51, DSC 0.792; Mask R-CNN ResNet-50-FPN AR50 89.4, AP50 87.3, AR50:95 74.6, AP50:95 72.1, DSC 0.849; ResNet-101-FPN AR50 87.6, AP50 85.3, AR50:95 73.7, AP50:95 70.4, DSC 0.84 [p.4].\\n- **Abstract figures:** Leaf Only SAM average recall 73.1 and average precision 73.9, versus recall 87.6 and precision 84.4 for Mask R-CNN [p.1].\\n- **Ablation (test set):** Base SAM AP50 15.1 → Green Pixels 67.9 → Not all 73.6 → Correct Shape 73.8 → Remove multi-leaf Objects 73.9; AP50:95 rises 11.7 → 51.7 → 56.0 → 56.2 → 56.4; AR50 falls only 74.3 → 73.2 → 73.2 → 73.2 → 73.1; DSC 0.729 → 0.718 → 0.700 → 0.700 → 0.700 [p.4]. The colour-removal step has the biggest effect, and the text describes a 1.2 reduction in recall as a good trade-off for a 58.8 increase in precision [p.3].\\n- **False positive analysis:** 37 % of false positives were judged to actually be leaves, 23 % were things not part of the plant, and the remaining 40 % were plant material but not leaves; the mean size of masks in the \\\"leaves\\\" category was 18,500 pixels compared to 34,900 for all found masks [p.4].\\n- **Correlation with physical measurements:** manually annotated pixel counts correlate with leaf area at $r = 0.903$ and with leaf dry mass at $r = 0.951$; Leaf Only SAM gives $r = 0.74$ and $r = 0.625$; Mask R-CNN gives $r = 0.936$ and $0.930$ [p.4]. Table 3 additionally reports leaf area vs. leaf dry mass $= 0.891$, Leaf Only SAM pixels vs. manual pixels $= 0.760$ and vs. MaskRCNN ResNet50 pixels $= 0.772$, and manual vs. MaskRCNN pixels $= 0.996$ [p.5].\\n- **Comparison with published work:** Leafmask achieved a best DSC of 0.901 on the leaf segmentation challenge dataset (but requires manual annotation of training data), while a novel multi-species dataset study reached a best DSC of 0.668 [p.5].\\n- **Overall gap:** the conclusion states a reduction of just over 10 % for both precision and recall compared with a fine-tuned model, with a slightly larger reduction in dice score [p.5].\\n\\n## 5. Contribution, and what is new\\n\\n- New manually annotated data on potato leaf images, presented as a challenge similar to the leaf segmentation challenge but additionally including leaf area, leaf fresh mass and leaf dry mass, so that evaluated performance links closely to the relevant problem [p.2]. The dataset is published on Zenodo and the Leaf Only SAM code on GitHub [p.5].\\n- A pipeline that uses Segment Anything plus novel post-processing steps as a zero-shot segmentation method, requiring no training data or annotation, which the authors argue has many applications in plant phenotyping where high quality annotated data is limited [p.1][p.2].\\n- A direct comparison against fine-tuned state-of-the-art instance segmentation (Mask R-CNN with two backbone depths) on the same novel dataset [p.1][p.3].\\n- Demonstration that the class-ambiguity limitation of SAM can be addressed by post-processing, and that the approach could be generalised to other plant organs by introducing suitable post-processing steps [p.5].\\n- Evidence that the strongest relationship between image-derived leaf area and independently measured leaf area and leaf mass is for manually segmented images, supporting the value of better instance segmentation as a proxy for plant physical traits [p.5].\\n\\n## 6. Limitations and possible next steps\\n\\n- SAM cannot determine the class of the objects it segments and segments everything in an image, including background objects [p.2].\\n- For SAM-based methods, DSC is computed against the closest detected object because no classification labels are produced, so it measures only the accuracy of the masks themselves, not the ability to decide whether they are leaves [p.3].\\n- The proposed method is a generalised leaf detector and would not be able to distinguish crop plants from weeds growing around them [p.5].\\n- The shape post-processing step would need to be altered for other plant types such as grasses and cereals, although the method could serve as a basis for doing so [p.5].\\n- Mask R-CNN pixel counts are generally high relative to Leaf Only SAM, and Leaf Only SAM is also lower than manual annotation, implying it is consistently under-segmenting the leaves; improving segmentation accuracy could improve the relationship to manual measures [p.4][p.5].\\n- Image data collection is itself not a perfect measure of the biologically relevant traits of leaf area and mass [p.2].\\n- Fine-tuning SAM more heavily on leaf data may improve its results [p.3].\\n- Suggested further work: improving the post-processing steps, and including a small CNN-based classifier for the masks generated by SAM, similar to the classification branch of Mask R-CNN [p.5].\\n- Note on the baseline: additional image augmentation techniques such as rotation and mirroring were not employed in the Mask R-CNN training [p.3].\"}\n\ndata: [DONE]\n\n"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"The paper presents \\\"Leaf Only SAM\\\", a zero-shot pipeline that combines the Segment Anything Model (SAM) with four novel post-processing steps to segment potato leaves without any training data, and compares it against a fine-tuned Mask R-CNN on a new annotated potato leaf dataset\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"The paper presents \\\"Leaf Only SAM\\\", a zero-shot pipeline that combines the Segment Anything Model (SAM) with four novel post-processing steps to segment potato leaves without any training data, and compares it against a fine-tuned Mask R-CNN on a new annotated potato leaf dataset\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.2894940878562184,0.5996191223994417,0.30591225144084544],[0.5150439833807068,0.31585152242037584,0.9368523660714927,0.4640538212981747]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"Plant phenotyping (the determination of plant performance and characteristics while plants are growing) is described as one of the main challenges facing plant breeding, and advances in phenotyping are needed at a similar rate to advances in genotyping, which have reduced costs and enabled increasingly large datasets\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5708465635604192,0.4849860073852133,0.7981201472131991]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"Counting leaf pixels in an image is generally assumed to be a good proxy for both leaf area and leaf mass, but occlusion increases as plants get larger, with lower leaves hidden by higher leaves\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5708465635604192,0.4849860073852133,0.7981201472131991],[0.06314280849117021,0.7948445389521391,0.48492171948698465,0.8244765820847236]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"Leaf segmentation (LSC) and leaf counting (LCC) challenges have run for several years, and Mask R-CNN has been shown to perform well on such tasks via the Detectron2 framework\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.5444188429142209,0.9368539040594885,0.7058349828902606]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"Prior work has tried to expand generalisability to other crops using image generation or domain adaptation; this study instead asks whether Segment Anything can produce a segmentation method in a new crop without training and fine-tuning, as an alternative solution to the generalisation problem\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.5444188429142209,0.9368539040594885,0.7058349828902606]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"A key weakness of SAM is that it cannot determine the class of the objects it segments and will segment everything in an image, including background objects; the authors propose overcoming this with post-processing\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0646335747770474,0.4849685768545931,0.2524071637358883]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Motivation for the new dataset: SAM's training data included the leaf counting and segmentation challenge dataset, so a novel, previously unpublished dataset ensures SAM has not previously seen the images and tests adaptability and generalisation\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0646335747770474,0.4849685768545931,0.2524071637358883],[0.06314280849117021,0.24913155547482824,0.4849846744622835,0.3578338644649026]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Plant material and imaging: 106 potato plants in two batches — 57 of variety Desiree and 49 of variety Voyager — propagated in tissue culture, planted in 10 × 10 cm pots, grown in a glasshouse; weekly top-down DSLR photographs taken roughly 80 cm above the plants on a common paper background; harvested plants had total leaf area measured in cm², leaf number counted, fresh mass weighed, then dry mass after 7 days in an oven at 50 °C; the experiment finished after 5 weeks\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5662712779770712,0.17079370792705673,0.58268942233684],[0.06314280849117021,0.5926277128485957,0.48498200861642393,0.8462636526292647]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Dataset: 318 images of potato plants aged between 1 and 6 weeks; 128 manually annotated with the labelme software by marking points on leaf boundaries to create individual polygons (45 one-week-old Voyager, 34 three-week-old Desiree, 49 two-week-old Desiree); 32 of these images had corresponding harvested ground truth for leaf number, leaf area and leaf mass\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.0631453269465135,0.8430594070423116,0.4849805731609611,0.9385488169522033]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Splits: random split into training (80/128, 62.5 %), validation (32/128, 25 %) and test (16/128, 12.5 %), giving 990 labelled leaf instances in training, 282 in validation and 199 in test; because SAM was not trained, both training and validation data were used for model development and only the test set was reserved for evaluation\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.06463957293284518,0.9368538015269555,0.2787705580061269]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Base SAM: SAM is prompted with a 32 × 32 grid of evenly spaced points for fully automatic masks, plus multilevel segmentation applied to an additional crop layer to improve detection of smaller objects; this output includes leaves plus many background objects and is called Base SAM\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.2894940878562184,0.5996191223994417,0.30591225144084544],[0.5150439833807068,0.31585152242037584,0.9368523660714927,0.4640538212981747]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Post-processing step 1 — \\\"Green pixels\\\": convert RGB to HSV colour space and keep masks whose mean hue is between 35 and 75 and saturation is over 35\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.460850536954138,0.9368402672325916,0.5695528459442124]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Post-processing step 2 — \\\"Not all\\\": if more than two masks remain, build a total mask of all pixels and remove any object with Intersection over Union (IoU) greater than 90 % with it, as these are assumed to be the whole plant\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.5662772376831523,0.9368550319173522,0.6881231209142851]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Post-processing step 3 — \\\"Correct shape\\\": compare mask area to the area of the minimum enclosing circle and remove objects whose ratio is less than 0.1, as clearly not leaf shaped\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.6849197981205317,0.9368216063115746,0.8199072946571735]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Post-processing step 4 — \\\"Remove multi-leaf Objects\\\": sum all masks per pixel; any mask with a mean score over 1.5 is treated as a duplicate and removed if at least 90 % of its area is contained in other masks\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150439833807068,0.8167029721707871,0.9368523660714927,0.9385488169522033]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"Post-processing step 4 — \\\"Remove multi-leaf Objects\\\": sum all masks per pixel; any mask with a mean score over 1.5 is treated as a duplicate and removed if at least 90 % of its area is contained in other masks\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.7172101471936538,0.04240235713680955,0.93785646716775,0.05553672267072962],[0.06314280849117021,0.32334689095975644,0.4849766256584383,0.36612147019104974]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"Baseline: Mask R-CNN in Detectron2 with ResNet-50-FPN and ResNet-101-FPN backbones, trained over 2000 iterations on a single NVIDIA Quadro RTX 8000, batch size 16, images resampled to a maximum side length of 1333 pixels, with no augmentation (rotation, mirroring, etc.) used\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.3896310880416229,0.13823052891817308,0.4060492324013917],[0.06314280849117021,0.41598852260578034,0.4849592463940846,0.5905482368228784]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"For SAM-based methods each ground truth mask was compared to the closest detected object, since no classification labels are produced\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314527568024697,0.8052748704878969,0.48493627910667914,0.8216930532973823],[0.06314527568024697,0.8298458543169458,0.4849469424901174,0.8594788971421633],[0.06314527568024697,0.8562032888811032,0.48497780478256847,0.9385492014493697]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Test set, Leaf Only SAM: AR50 73.1, AP50 73.9, AR50:95 60.3, AP50:95 58.3, DSC 0.700\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Test set, Mask R-CNN ResNet-50-FPN: AR50 87.9, AP50 84.4, AR50:95 69.8, AP50:95 65.4, DSC 0.871; ResNet-101-FPN: AR50 86.9, AP50 83.3, AR50:95 68.4, AP50:95 63.2, DSC 0.867\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Test set, Base SAM: AR50 74.3, AP50 15.1, AR50:95 59.6, AP50:95 11.7, DSC 0.729\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.2258095507414025,0.2712500241271972,0.4675598343976552,0.28468162519569945],[0.07324283333480297,0.2878207561875014,0.4749288988149495,0.34416910431461956],[0.06314280849117021,0.8991913793889679,0.9368452913267115,0.9380386661116579],[0.515046803025366,0.6860481435054161,0.9368019200652271,0.712895581258593]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Validation set: Leaf Only SAM AR50 81.9, AP50 77.0, AR50:95 70.4, AP50:95 63.4, DSC 0.786; Base SAM AR50 81.9, AP50 11.6, AR50:95 70.5, AP50:95 9.51, DSC 0.792; Mask R-CNN ResNet-50-FPN AR50 89.4, AP50 87.3, AR50:95 74.6, AP50:95 72.1, DSC 0.849; ResNet-101-FPN AR50 87.6, AP50 85.3, AR50:95 73.7, AP50:95 70.4, DSC 0.84\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0661912785353611,0.729133245333078,0.09303871148232347],[0.19599984445814736,0.09603543433607374,0.9193687235991544,0.1094669585051427],[0.0732474985650572,0.11260616639637798,0.9267378392827152,0.201311162252652],[0.06314280849117021,0.22940510136998649,0.4849412519345326,0.26825238809267643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"Abstract figures: Leaf Only SAM average recall 73.1 and average precision 73.9, versus recall 87.6 and precision 84.4 for Mask R-CNN\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Ablation (test set): Base SAM AP50 15.1 → Green Pixels 67.9 → Not all 73.6 → Correct Shape 73.8 → Remove multi-leaf Objects 73.9; AP50:95 rises 11.7 → 51.7 → 56.0 → 56.2 → 56.4; AR50 falls only 74.3 → 73.2 → 73.2 → 73.2 → 73.1; DSC 0.729 → 0.718 → 0.700 → 0.700 → 0.700\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.2258095507414025,0.2712500241271972,0.4675598343976552,0.28468162519569945],[0.07324283333480297,0.2878207561875014,0.4749288988149495,0.34416910431461956],[0.06314280849117021,0.8991913793889679,0.9368452913267115,0.9380386661116579],[0.515046803025366,0.6860481435054161,0.9368019200652271,0.712895581258593]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"The colour-removal step has the biggest effect, and the text describes a 1.2 reduction in recall as a good trade-off for a 58.8 increase in precision\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150438808481738,0.3233520047720712,0.5612490390138339,0.33977014913184],[0.5150438808481738,0.3497084780933124,0.9368305266419509,0.5638342195864856]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"False positive analysis: 37 % of false positives were judged to actually be leaves, 23 % were things not part of the plant, and the remaining 40 % were plant material but not leaves; the mean size of masks in the \\\"leaves\\\" category was 18,500 pixels compared to 34,900 for all found masks\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.7172101471936538,0.04240235713680955,0.93785646716775,0.05553672267072962],[0.06314280849117021,0.3626337348432178,0.4849766769247048,0.550407309383415]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Correlation with physical measurements: manually annotated pixel counts correlate with leaf area at r=0.903r = 0.903r=0.903 and with leaf dry mass at r=0.951r = 0.951r=0.951; Leaf Only SAM gives r=0.74r = 0.74r=0.74 and r=0.625r = 0.625r=0.625; Mask R-CNN gives r=0.936r = 0.936r=0.936 and 0.9300.9300.930\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5471317011223549,0.48497939403683094,0.7085479179978279]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"MaskRCNN pixels =0.996= 0.996=0.996\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314424394663305,0.04239424905281045,0.1425607725703327,0.05552840791950352],[0.168284967541276,0.167821055326297,0.2985457708303556,0.1809552286116338],[0.08323883892364628,0.1786063354213324,0.1294207157960185,0.1917405087066692],[0.07323920624644596,0.18939161551636777,0.12034115239594947,0.20252578880170458],[0.168284967541276,0.18939161551636777,0.3615929228764641,0.20252578880170458],[0.08323883892364628,0.20017768383059456,0.118595279689269,0.21331185711593137],[0.07323920624644596,0.21096296392562994,0.12034115239594947,0.22409713721096675],[0.168284967541276,0.21096296392562994,0.4259725364559548,0.22409713721096675],[0.08323883892364628,0.22182052948797204,0.13716786892897181,0.24573998286834425]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Comparison with published work: Leafmask achieved a best DSC of 0.901 on the leaf segmentation challenge dataset (but requires manual annotation of training data), while a novel multi-species dataset study reached a best DSC of 0.668\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5744905970064434,0.13083716429054357,0.5909087413662123],[0.06314280849117021,0.600847031877968,0.48497395981257874,0.7227642393334911]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Overall gap: the conclusion states a reduction of just over 10 % for both precision and recall compared with a fine-tuned model, with a slightly larger reduction in dice score\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.38427888748359446,0.9368162746198555,0.4534108628293286],[0.5150428042565766,0.45013529301798516,0.936839139374728,0.5061247322650105]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"New manually annotated data on potato leaf images, presented as a challenge similar to the leaf segmentation challenge but additionally including leaf area, leaf fresh mass and leaf dry mass, so that evaluated performance links closely to the relevant problem\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.35455929434619216,0.4849766769247048,0.5291902943379639]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The dataset is published on Zenodo and the Leaf Only SAM code on GitHub\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.5885610016674104,0.6843966093721707,0.6049791460271792],[0.5150428042565766,0.6149184362315678,0.9367936149300492,0.6576930154628612],[0.5351369250206244,0.6544897695685411,0.8731145548826915,0.6709079523780266]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"A pipeline that uses Segment Anything plus novel post-processing steps as a zero-shot segmentation method, requiring no training data or annotation, which the authors argue has many applications in plant phenotyping where high quality annotated data is limited\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"A pipeline that uses Segment Anything plus novel post-processing steps as a zero-shot segmentation method, requiring no training data or annotation, which the authors argue has many applications in plant phenotyping where high quality annotated data is limited\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.35455929434619216,0.4849766769247048,0.5291902943379639]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":0,\"text\":\"A direct comparison against fine-tuned state-of-the-art instance segmentation (Mask R-CNN with two backbone depths) on the same novel dataset\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.3393333406473207,0.36312046980632184,0.9368540065920217,0.5104663973699779]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"A direct comparison against fine-tuned state-of-the-art instance segmentation (Mask R-CNN with two backbone depths) on the same novel dataset\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.3896310880416229,0.13823052891817308,0.4060492324013917],[0.06314280849117021,0.41598852260578034,0.4849592463940846,0.5905482368228784]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Demonstration that the class-ambiguity limitation of SAM can be addressed by post-processing, and that the approach could be generalised to other plant organs by introducing suitable post-processing steps\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.719488631072431,0.4849752927355085,0.8676909107253716]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Evidence that the strongest relationship between image-derived leaf area and independently measured leaf area and leaf mass is for manually segmented images, supporting the value of better instance segmentation as a proxy for plant physical traits\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.13056652889107864,0.936839139374728,0.21284109801009643]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"SAM cannot determine the class of the objects it segments and segments everything in an image, including background objects\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.0646335747770474,0.4849685768545931,0.2524071637358883]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"For SAM-based methods, DSC is computed against the closest detected object because no classification labels are produced, so it measures only the accuracy of the masks themselves, not the ability to decide whether they are leaves\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314527568024697,0.8052748704878969,0.48493627910667914,0.8216930532973823],[0.06314527568024697,0.8298458543169458,0.4849469424901174,0.8594788971421633],[0.06314527568024697,0.8562032888811032,0.48497780478256847,0.9385492014493697]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The proposed method is a generalised leaf detector and would not be able to distinguish crop plants from weeds growing around them\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.719488631072431,0.4849752927355085,0.8676909107253716]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"The shape post-processing step would need to be altered for other plant types such as grasses and cereals, although the method could serve as a basis for doing so\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.8644875879316183,0.48497395981257874,0.9336196401767857],[0.5150428042565766,0.06463880393851214,0.936839139374728,0.13377083215260663]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":3,\"text\":\"Mask R-CNN pixel counts are generally high relative to Leaf Only SAM, and Leaf Only SAM is also lower than manual annotation, implying it is consistently under-segmenting the leaves; improving segmentation accuracy could improve the relationship to manual measures\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.5471317011223549,0.48497939403683094,0.7085479179978279],[0.5150428042565766,0.2197785996105659,0.9368404722976577,0.35483836238965605]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Mask R-CNN pixel counts are generally high relative to Leaf Only SAM, and Leaf Only SAM is also lower than manual annotation, implying it is consistently under-segmenting the leaves; improving segmentation accuracy could improve the relationship to manual measures\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.38427888748359446,0.9368162746198555,0.4534108628293286],[0.5150428042565766,0.45013529301798516,0.936839139374728,0.5061247322650105]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":1,\"text\":\"Image data collection is itself not a perfect measure of the biologically relevant traits of leaf area and mass\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.35455929434619216,0.4849766769247048,0.5291902943379639]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"Fine-tuning SAM more heavily on leaf data may improve its results\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150438808481738,0.3497084780933124,0.9368305266419509,0.5638342195864856]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":4,\"text\":\"Suggested further work: improving the post-processing steps, and including a small CNN-based classifier for the masks generated by SAM, similar to the classification branch of Mask R-CNN\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.5150428042565766,0.38427888748359446,0.9368162746198555,0.4534108628293286],[0.5150428042565766,0.45013529301798516,0.936839139374728,0.5061247322650105]]}"
+ },
+ "POST /api/papers/ea7437443423/locate {\"page\":2,\"text\":\"Note on the baseline: additional image augmentation techniques such as rotation and mirroring were not employed in the Mask R-CNN training\"}": {
+  "type": "application/json",
+  "status": 200,
+  "body": "{\"rects\":[[0.06314280849117021,0.41598852260578034,0.4849592463940846,0.5905482368228784]]}"
+ }
+}

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from . import db, llm, retrieval
 
@@ -15,13 +16,14 @@ BUDGET = 8_000    # 問細節：一次最多附這麼多
 SECTION = 3_000   # 一個小節最多讀這麼多；更長就讀命中處附近
 SHORT = 100       # 比這短的小節（常常只有標題）併進下一節
 TOP = 6           # 最多幾個小節（總量還是看 BUDGET）
-_HAN = re.compile(r"[㐀-鿿豈-﫿]")
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_DENSE = re.compile(r"[\u0590-\u1cff\u2e80-\ud7ff\uf900-\ufaff]")  # 一個字母就快要一個 token 的文字：中日韓、阿拉伯、印度、泰文
 
 
 def tokens(text: str) -> int:
     """估 token 數（qwen4 實測英文約 3.8 字元一個、中文約 1.5 字一個），寧可高估。"""
-    han = len(_HAN.findall(text))
-    return int(han * .7 + (len(text) - han) / 3.6) + 1
+    dense = len(_DENSE.findall(text))
+    return int(dense * .7 + (len(text) - dense) / 3.6) + 1
 
 
 def is_zh(paper: dict) -> bool:
@@ -134,37 +136,57 @@ def _tidy(answer: str) -> str:
     return _GROUP.sub(lambda m: "".join(f"[p.{a}–{b}]" if b else f"[p.{a}]" for a, b in re.findall(_ONE, m.group(), re.I)), answer)
 
 
-_NUM = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
+_NUM = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:[.,]\d+)*")
+_THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:,\d{3})+")
 
 
 def _nums(text: str) -> set[str]:
-    """值得核對的數字：小數、百分比、三位數以上。1、2 這種到處都有，對不出東西。"""
+    """值得核對的數字：小數、百分比、三位數以上。1、2 這種到處都有，對不出東西。
+    寫法統一成 1234.5：「73,9」是德文、葡萄牙文的小數（LaTeX 寫成 73{,}9），「1,234」是千分位，阿拉伯、印度的數字符號換成 0–9。"""
+    text = text.replace("{,}", ",").translate({0x66B: ".", 0x66C: ",", 0x66A: "%"})
+    text = re.sub(r"[^\D0-9]", lambda m: str(unicodedata.digit(m.group())), text)
     out = set()
     for m in _NUM.finditer(text):
-        n = m.group().replace(",", "")
+        n = m.group()
+        n = n.replace(",", ".") if n.count(",") == 1 and "." not in n and not _THOUSANDS.fullmatch(n) else n.replace(",", "")
         if "." in n or len(n) >= 3 or text[m.end():m.end() + 2].strip()[:1] in ("%", "％"):
             out.add(n)
     return out
+
+
+def _claimed(text: str) -> set[str]:
+    """回答裡的數字。法文和很多中文期刊的千分位是空白：「34 900」要接起來。"""
+    return _nums(re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?!\d)", lambda m: re.sub(r"\s", "", m.group()), text))
+
+
+def _printed(text: str) -> set[str]:
+    """論文裡的數字。空白可能是千分位，也可能是表格的兩欄，兩種讀法都算有。"""
+    return _nums(text) | _claimed(text)
+
+
+def _there(n: str, have: set[str]) -> bool:
+    """德文的千分位是句點：「34.900」也可能是 34900。"""
+    return n in have or bool(re.fullmatch(r"[1-9]\d{0,2}(?:\.\d{3})+", n)) and n.replace(".", "") in have
 
 
 def check(paper: dict, answer: str) -> list[dict]:
     """回答裡標了頁碼的句子，數字在那一頁找不到的列出來：[{i, page, nums, on}]。
     i＝第幾個引用（從 0 起），on＝這些數字其實在哪幾頁（空的＝整篇的文字都找不到，可能來自圖片，也可能是編的）。
     只核對數字：意思對不對程式判斷不了，不假裝可以。"""
-    pages = [_nums(re.sub(r"(?<=\d)\s*,\s*(?=\d{3})", "", t)) for t in paper["meta"]["pages"]]
+    pages = [_printed(re.sub(r"(?<=\d)\s*,\s*(?=\d{3})", "", t)) for t in paper["meta"]["pages"]]
     answer, out, start, last = _tidy(answer), [], 0, ""
     for i, m in enumerate(_CITE.finditer(answer)):
         lead = answer[start:m.start()]
-        cut = max((x.end() for x in re.finditer(r"[。！？\n]|[.!?]\s", lead)), default=0)
+        cut = max((x.end() for x in re.finditer(r"[。！？।॥؟۔\n]|[.!?]\s", lead)), default=0)
         claim, p = _CITE.sub("", lead[cut:]), int(m.group(1)) - 1
         last = claim = claim if claim.strip(" ，、；") else last  # 連著標的 [p.3][p.5] 是同一句
         start = m.end()
-        want = _nums(claim)
+        want = _claimed(claim)
         near = _CITE.findall(re.split(r"[^\[\]p.\d\s–]", answer[m.end():])[0])  # 同一句後面還標了別頁：合起來算
         have = set().union(*(s for a, b in [m.groups(), *near] for s in pages[max(0, int(a) - 1):int(b or a)]))
-        lost = {n for n in want if n not in have}
+        lost = {n for n in want if not _there(n, have)}
         if lost:
-            out.append({"i": i, "page": p + 1, "nums": sorted(lost), "on": [q + 1 for q, s in enumerate(pages) if lost <= s]})
+            out.append({"i": i, "page": p + 1, "nums": sorted(lost), "on": [q + 1 for q, s in enumerate(pages) if all(_there(n, s) for n in lost)]})
     return out
 
 
@@ -173,8 +195,8 @@ async def locate(paper: dict, page: int, claim: str) -> list[list[float]]:
     chunks = [c for c in db.load_chunks(paper["id"]) if c["page"] == page]
     if not chunks:
         return []
-    want = _nums(claim)
-    score = [2.0 * len(want & _nums(c["text"])) / len(want) if want else 0.0 for c in chunks]
+    want = _claimed(claim)
+    score = [2.0 * sum(_there(n, s) for n in want) / len(want) if want else 0.0 for s in (_printed(c["text"]) for c in chunks)]
     try:  # 重新排序看得懂整句話，比向量準（實測亮對 96% 比 86%）
         sims = await llm.rerank(claim, [c["text"] for c in chunks])
     except Exception:  # 連不上就用向量，再不行只靠數字

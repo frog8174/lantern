@@ -16,7 +16,7 @@ import logging
 import re
 import time
 import weakref
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from typing import AsyncIterator, Awaitable, Callable
 
@@ -350,12 +350,13 @@ def route(task: str, cfg: dict | None = None) -> tuple[str, AsyncOpenAI, str]:
 
 async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, quick: bool = False, **kw) -> AsyncIterator[str]:
     """quick：推理強度是「自動」時不思考；使用者自己指定的強度照用。"""
-    from . import prompts  # prompts 要讀這裡的設定，放在上面會互相匯入
+    from . import prompts, stray  # prompts 要讀這裡的設定，放在上面會互相匯入
     if config.LLM_MOCK:
         for word in _mock_answer(messages).split(" "):
             yield word + " "
         return
     c = current_cfg(cfg)
+    messages = prompts.finish(messages)
     provider, client, model = route(task, cfg=c)
     reasoning = c["task_reasoning"].get(task) or c["reasoning"]
     if quick and reasoning in ("", "auto"):
@@ -364,6 +365,8 @@ async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, qui
         # aclosing：呼叫端提早停下來時（聊天要再找一次），連線馬上關掉，不等垃圾回收
         async with aclosing(_stream(client, model, messages, provider=provider, reasoning=reasoning, task=task, cfg=c, **kw)) as out:
             fix = zh.Stream() if prompts.wants_traditional(messages) else None
+            if prompts.for_reader(messages) and stray.watches(c["target_lang"]):
+                out = stray.clean(out, c["target_lang"], stray.source(messages))
             async for text in out:
                 if fix:
                     text = fix.feed(text)
@@ -378,7 +381,8 @@ async def stream_chat(messages: list, *, task: str, cfg: dict | None = None, qui
 
 async def _stream(client: AsyncOpenAI, model: str, messages: list, *,
                   provider: str | None = None, reasoning: str | None = None, task: str = "health",
-                  cfg: dict | None = None, **kw) -> AsyncIterator[str]:
+                  cfg: dict | None = None, seat: bool = True, **kw) -> AsyncIterator[str]:
+    """seat=False：不用再等位子。寫到一半要問一個詞（stray.py）時，外面那個請求已經占著了，再等會卡死。"""
     c = current_cfg(cfg)
     reasoning = reasoning or c["reasoning"]
     claude = (provider or c["provider"]) == "anthropic"
@@ -388,7 +392,7 @@ async def _stream(client: AsyncOpenAI, model: str, messages: list, *,
     call = {"task": task, "model": model, "reasoning": reasoning, "background": background.get(), "result": "stopped"}
     began = time.monotonic()
     try:
-        async with _seat(c, call):
+        async with _seat(c, call) if seat else nullcontext():
             # 改寫查詢平常不到 1 秒，不行就用原句找。一題會改寫兩次，不能每次都讓使用者多等一輪
             watch = _Watch(first, call, config.LLM_HELPER_TIMEOUT if task == "query" else None)
             run = (_claude_stream(model, messages, reasoning, task, cfg=c) if claude

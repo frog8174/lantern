@@ -55,7 +55,9 @@ def test_local_mode_single_settings_layer(fake_server, monkeypatch):
 
             db.set_settings(uid, {"llm": {"enabled": True, "model": "stale"}})
             assert settings.resolve(uid)["model"] == "user-model"
-            assert c.put("/api/me/llm", json={"target_lang": "English"}).status_code == 400
+            assert c.put("/api/me/llm", json={"target_lang": "English", "llm": {"enabled": True}}).status_code == 400
+            assert c.put("/api/me/llm", json={"target_lang": "한국어"}).json()["target_lang"] == "한국어"  # 語言例外：閱讀頁上就能換
+            assert db.get_system_config() == {**sys_cfg, "target_lang": "한국어"}
     finally:
         db.set_system_config(old_sys)
         db.set_settings(uid, {})

@@ -266,3 +266,25 @@ def test_long_paper_is_read_from_start_to_end(paper, monkeypatch):
     with pytest.raises(RuntimeError):
         asyncio.run(features.summary_messages(paper))
     assert not db.cache_get(PID, "digest")  # 缺一塊的不能存
+
+
+@pytest.mark.parametrize("answer", [
+    "A precisão é 73,9 e a do outro é 84,4 [p.1].",  # 葡萄牙文、德文的小數
+    "Es erreicht $73{,}9$ statt $84{,}4$ [p.1].",  # LaTeX 裡的小數逗號
+    "Im Mittel 34.900 Pixel, also 28,4 % [p.1].", "En moyenne 34 900 pixels [p.1].",  # 德文、法文的千分位
+    "الدقة ٧٣٫٩ مقابل ٨٤٫٤ [p.1].", "精度は73.9で、34,900画素 [p.1]。", "सटीकता ७३.९ है। [p.1]",
+])
+def test_numbers_in_other_languages_are_not_doubted(answer):
+    paper = {"meta": {"pages": ["AP50 was 73.9 against 84.4, a mean of 34,900 pixels (28.4 %)."]}}
+    assert reading.check(paper, answer) == []
+
+
+def test_wrong_numbers_are_still_doubted_in_other_languages():
+    paper = {"meta": {"pages": ["AP50 was 73.9.", "It has 34,900 pixels."]}}
+    assert [d["nums"] for d in reading.check(paper, "A precisão é 73,8 [p.1]. 精度は99.9です [p.1]。")] == [["73.8"], ["99.9"]]
+    assert reading.check(paper, "Es sind 34.900 Pixel [p.1].") == [{"i": 0, "page": 1, "nums": ["34.900"], "on": [2]}]
+
+
+def test_korean_is_not_counted_as_chinese():
+    assert not reading.is_zh({"meta": {"pages": ["한국어로 쓴 논문입니다. 잎의 수를 셉니다."]}})
+    assert reading.is_zh({"meta": {"pages": ["這是一篇中文論文，計算葉片的數量。"]}})

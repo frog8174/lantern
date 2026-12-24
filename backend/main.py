@@ -59,7 +59,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, backup, cite, config, console, crypto, db, features, llm, log, notify, pdf_parse, prompts, reading, retrieval, sentalign, settings
+from . import auth, backup, cite, config, console, crypto, db, features, lang, llm, log, notify, pdf_parse, prompts, reading, retrieval, sentalign, settings
 from .pdf_parse import parse_pdf
 
 
@@ -414,7 +414,7 @@ class UserLlmPatch(BaseModel):
 
 
 class UserLlmIn(BaseModel):
-    target_lang: str | None = None
+    target_lang: str | None = Field(None, max_length=60)  # 空的＝跟著瀏覽器
     s2_api_key: str | None = None
     llm: UserLlmPatch | None = None
 
@@ -434,6 +434,7 @@ def _validate_user_urls(uid: str, llm_data: dict, eff: dict) -> None:
 def _me_llm_payload(uid: str) -> dict:
     raw = db.get_settings(uid)
     eff = settings.resolve(uid)
+    mine = db.get_system_config() if config.AUTH_MODE == "local" else raw  # 個人版只有一份設定
     user_llm = crypto.public_view(raw.get("llm") or {})
     s2_plain = crypto.decrypt(str(raw.get("s2_api_key") or ""))
     return {
@@ -441,7 +442,9 @@ def _me_llm_payload(uid: str) -> dict:
         "allow_user_keys": eff["allow_user_keys"],
         "is_admin": _is_admin(db.get_user(uid)),
         "llm_configured": eff["llm_configured"],
-        "target_lang": raw.get("target_lang") or eff["target_lang"],
+        "target_lang": eff["target_lang"],
+        "lang_picked": bool(mine.get("target_lang")),  # 沒選過＝用全站預設，或跟著瀏覽器
+        "langs": lang.LANGS,
         "s2_api_key": crypto.mask_key(s2_plain),
         "has_s2_api_key": bool(s2_plain),
         "llm": user_llm,
@@ -458,7 +461,10 @@ def get_me_llm(uid: Uid):
 @app.put("/api/me/llm")
 def put_me_llm(body: UserLlmIn, uid: Uid):
     if config.AUTH_MODE == "local":
-        raise HTTPException(400, "個人版的模型與語言請到「管理後台 → 模型」設定")
+        if body.target_lang is None or body.llm is not None or body.s2_api_key is not None:
+            raise HTTPException(400, "個人版的模型請到「管理後台 → 模型」設定")
+        db.set_system_config({**db.get_system_config(), "target_lang": body.target_lang.strip()})
+        return _me_llm_payload(uid)
     raw = db.get_settings(uid)
     eff = settings.resolve(uid)
     is_adm = _is_admin(db.get_user(uid))
@@ -760,13 +766,13 @@ def papers(uid: Uid, workspace: str | None = None):
     if workspace:
         _ws_or_404(workspace, uid)
     return [{**p, "fetching_bib": p["id"] in _fetching_bib}
-            for p in db.list_papers(uid, workspace)]
+            for p in db.list_papers(uid, workspace, prompts.kind("block_translation"))]
 
 
 @app.get("/api/papers/{pid}")
 def paper(pid: str, uid: Uid):
     # summary：已經產生過的摘要直接帶上，前端打開就看得到，不必再按一次
-    return _public(_paper_or_404(pid, uid), uid) | {"summary": db.cache_get(pid, "summary") or ""}
+    return _public(_paper_or_404(pid, uid), uid) | {"summary": db.cache_get(pid, prompts.kind("summary")) or ""}
 
 
 @app.get("/api/papers/{pid}/pdf")
@@ -890,11 +896,12 @@ class PageIn(BaseModel):
 @app.post("/api/papers/{pid}/translate-page")
 async def translate_page(pid: str, uid: Uid, body: PageIn):
     p = _paper_or_404(pid, uid)
-    cached = db.cache_get(pid, "page_translation", str(body.page))
+    kind = prompts.kind("page_translation")
+    cached = db.cache_get(pid, kind, str(body.page))
     if cached:
         return sse(_cached_text(cached))
     return sse(llm.stream_chat(features.translate_messages(p, p["meta"]["pages"][body.page]), task="translate", max_tokens=4096),
-               on_done=lambda t: db.cache_set(pid, "page_translation", t, str(body.page)))
+               on_done=lambda t: db.cache_set(pid, kind, t, str(body.page)))
 
 
 @app.post("/api/papers/{pid}/translate-blocks")
@@ -905,8 +912,8 @@ async def translate_blocks(pid: str, uid: Uid, body: PageIn):
 
 
 async def _block_translation(p: dict, page: int) -> AsyncIterator[str]:
-    pid, key = p["id"], str(page)
-    cached = db.cache_get(pid, "block_translation", key)
+    pid, key, kind = p["id"], str(page), prompts.kind("block_translation")  # 翻到一半換語言：還是存在開始時的那種
+    cached = db.cache_get(pid, kind, key)
     if cached:
         yield json.dumps({"blocks": cached}, ensure_ascii=False)
         return
@@ -921,7 +928,7 @@ async def _block_translation(p: dict, page: int) -> AsyncIterator[str]:
             blocks[item["i"]]["tr"] = item["tr"]
         yield json.dumps(item, ensure_ascii=False)
     if not failed:
-        db.cache_set(pid, "block_translation", blocks, key)
+        db.cache_set(pid, kind, blocks, key)
         # 翻完就在背景算逐句對應表；不擋翻譯串流
         task = asyncio.create_task(_align_map(pid, page, blocks))
         _bg_tasks.add(task)
@@ -942,7 +949,7 @@ async def _align_map(pid: str, page: int, blocks: list[dict]) -> dict:
     if not llm.current_cfg()["align_embed_url"]:
         return {}
     h = hashlib.sha1(json.dumps([[b["text"], b.get("tr", "")] for b in blocks], ensure_ascii=False).encode()).hexdigest()
-    cached = db.cache_get(pid, "align_map", str(page))
+    cached = db.cache_get(pid, prompts.kind("align_map"), str(page))
     if cached and cached["h"] == h:
         return cached["blocks"]
     jk = f"{pid}:{page}:{h}"
@@ -965,7 +972,7 @@ async def _build_align_map(pid: str, page: int, blocks: list[dict], h: str) -> d
         return {}
     for (b, p), rs in zip(pairs, hits):
         p["rects"] = _in_block(rs, b["bbox"]) or [b["bbox"]]
-    db.cache_set(pid, "align_map", {"h": h, "blocks": amap}, str(page))
+    db.cache_set(pid, prompts.kind("align_map"), {"h": h, "blocks": amap}, str(page))
     return amap
 
 
@@ -974,7 +981,7 @@ async def align_map(pid: str, uid: Uid, page: int):
     """逐句對應表 {"blocks": {區塊序號: [{"en": [s,e], "zh": [s,e], "score", "rects"}]}}。
     位置是 b.text / b.tr 的字元索引。還沒翻完、沒設定 LaBSE 或端點失敗都回空的 blocks。"""
     _paper_or_404(pid, uid)
-    blocks = db.cache_get(pid, "block_translation", str(page))
+    blocks = db.cache_get(pid, prompts.kind("block_translation"), str(page))
     return {"blocks": await _align_map(pid, page, blocks) if blocks else {}}
 
 
@@ -991,17 +998,17 @@ async def align(pid: str, uid: Uid, body: AlignIn):
     回傳 {"match": 對應段落（必是子字串，找不到為 ""）, "fallback": 是否只能標整段}；
     zh2en 另回 "rects"：英文原句在頁上的位置（找不到就是整個區塊）。"""
     p = _paper_or_404(pid, uid)
-    blocks = db.cache_get(pid, "block_translation", str(body.page)) or []
+    blocks = db.cache_get(pid, prompts.kind("block_translation"), str(body.page)) or []
     if not 0 <= body.block < len(blocks) or not blocks[body.block].get("tr"):
         raise HTTPException(409, "translation not ready")
     b = blocks[body.block]
     src, dst = (b["text"], b["tr"]) if body.direction == "en2zh" else (b["tr"], b["text"])
     key = f"{body.page}:{body.block}:{body.direction}:{body.quote}"
-    match = db.cache_get(pid, "align", key)
+    match = db.cache_get(pid, prompts.kind("align"), key)
     if match is None:
         match = await features.align_span(src, dst, body.quote)
         if match:  # 失敗的不快取：可能只是暫時連不上
-            db.cache_set(pid, "align", match, key)
+            db.cache_set(pid, prompts.kind("align"), match, key)
     out = {"match": match, "fallback": not match}
     if body.direction == "zh2en":
         hits = await asyncio.to_thread(pdf_parse.find_text_rects, _pdf_path(pid), body.page, match) if match else []
@@ -1087,16 +1094,17 @@ def chat_clear(pid: str, uid: Uid):
 @app.get("/api/papers/{pid}/summary")
 async def summary(pid: str, uid: Uid, refresh: bool = False):
     p = _paper_or_404(pid, uid)
-    cached = None if refresh else db.cache_get(pid, "summary")
+    kind = prompts.kind("summary")
+    cached = None if refresh else db.cache_get(pid, kind)
     if cached:
         return sse(_cached_text(cached))
     if refresh:
-        db.cache_set(pid, "digest", "")  # 重新產生＝重讀，逐章重點也重做
+        db.cache_set(pid, prompts.kind("digest"), "")  # 重新產生＝重讀，逐章重點也重做
 
     async def write() -> AsyncIterator[str]:  # 長論文要先逐章讀過；放在串流裡，出錯時使用者才看得到原因
         async for piece in llm.stream_chat(await features.summary_messages(p), task="summary", max_tokens=3000):
             yield piece
-    return sse(write(), on_done=lambda t: db.cache_set(pid, "summary", t))
+    return sse(write(), on_done=lambda t: db.cache_set(pid, kind, t))
 
 
 @app.post("/api/papers/{pid}/auto-highlight")
@@ -1243,21 +1251,23 @@ async def reference_why(pid: str, uid: Uid, num: str):
     ref = p["meta"]["references"].get(num)
     if not ref:
         raise HTTPException(404, "找不到這筆參考文獻")
-    cached = db.cache_get(pid, "cite_reason", num)
+    kind = prompts.kind("cite_reason")
+    cached = db.cache_get(pid, kind, num)
     if cached:
         return sse(_cached_text(cached))
     return sse(llm.stream_chat(features.cite_reason_messages(p, num, ref), task="cite"),
-               on_done=lambda t: db.cache_set(pid, "cite_reason", t, num))
+               on_done=lambda t: db.cache_set(pid, kind, t, num))
 
 
 @app.get("/api/papers/{pid}/suggestions")
 async def suggestions(pid: str, uid: Uid):
     p = _paper_or_404(pid, uid)
-    cached = db.cache_get(pid, "suggestions")
+    kind = prompts.kind("suggestions")
+    cached = db.cache_get(pid, kind)
     if cached is None:
         cached = await features.suggested_questions(p)
         if cached:
-            db.cache_set(pid, "suggestions", cached)
+            db.cache_set(pid, kind, cached)
     return cached
 
 # ---------------- 註解 ----------------
@@ -1339,9 +1349,9 @@ def put_note(pid: str, uid: Uid, body: NoteIn):
 @app.post("/api/papers/{pid}/note/draft")
 async def note_draft(pid: str, uid: Uid):
     p = _paper_or_404(pid, uid) | {"id": pid}
-    msgs = features.note_draft_messages(p, db.list_annotations(pid), db.cache_get(pid, "summary"))
+    msgs = features.note_draft_messages(p, db.list_annotations(pid), db.cache_get(pid, prompts.kind("summary")))
     if not msgs:
-        return sse(_cached_text("這篇還沒有標註。先用螢光筆（H）畫幾處重點、寫幾句備註，再請 AI 擬稿。"))
+        raise HTTPException(400, "這篇還沒有標註，先畫幾處重點再擬稿")  # 不當成草稿串回去，不然會被插進筆記
     return sse(llm.stream_chat(msgs, task="note", max_tokens=3000))
 
 

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs/assets"
 BG, INK, SUB, OLD, NEW, LINE, HOT = "#f6f7f8", "#15181b", "#4b535b", "#b3bcc4", "#0d5688", "#dce1e5", "#b3400f"
 FONT = "'Geist','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"
-AREAS = [["回答品質", "提示詞", "安全"], ["很多人同時用", "讀 PDF", "畫面與文字"]]  # 左欄、右欄
+AREAS = [["回答品質", "提示詞", "安全"], ["很多人同時用", "讀 PDF", "畫面與文字", "其他語言"]]  # 左欄、右欄
 
 
 def width(s: str, size: float) -> float:
@@ -63,7 +63,7 @@ def results() -> None:
                 y += row
             y += 26
         bottom = max(bottom, y)
-    svg("evaluation-results.svg", "改了什麼，量到什麼", "六個領域的前後對比：回答品質、提示詞、安全、很多人同時用、讀 PDF、畫面與文字。", W, bottom + 8, body)
+    svg("evaluation-results.svg", "改了什麼，量到什麼", "七個領域的前後對比：回答品質、提示詞、安全、很多人同時用、讀 PDF、畫面與文字、其他語言。", W, bottom + 8, body)
 
 
 GATES = [

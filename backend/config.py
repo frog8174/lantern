@@ -107,7 +107,8 @@ ALIGN_EMBED_MODEL = os.environ.get("ALIGN_EMBED_MODEL", "labse")
 ALIGN_EMBED_API_KEY = os.environ.get("ALIGN_EMBED_API_KEY", "")
 
 # ---- 其他 ----
-TARGET_LANG = os.environ.get("TARGET_LANG", "繁體中文（台灣用語）")
+# 回答和翻譯的語言（docs/languages.md）。留空＝跟著每個人的瀏覽器；有填就是全站預設，使用者仍可自己改
+TARGET_LANG = os.environ.get("TARGET_LANG", "").strip()
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data"))
 SEMANTIC_SCHOLAR_LOOKUP = _bool("SEMANTIC_SCHOLAR_LOOKUP", True)
 # 選填。沒 key 也能用，但共用額度常被限流（HTTP 429）。申請：https://www.semanticscholar.org/product/api
@@ -126,7 +127,7 @@ BACKUP_HOUR = int(os.environ.get("BACKUP_HOUR", "3"))  # 幾點之後做（伺�
 # ---- 登入 ----
 # password：內建帳密（沒設時用這個：忘了設定也不會變成誰都能進）；local：單人自架免登入；oidc：Keycloak / 外部 SSO
 # dev：測試登入（選使用者、免密碼，cookie 未簽章），只能自己開發用
-VERSION = os.environ.get("APP_VERSION", "0.5.3")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
+VERSION = os.environ.get("APP_VERSION", "0.6.0")  # 登入頁右下角顯示；部署新版時跟著映像 tag 改
 AUTH_MODE = os.environ.get("AUTH_MODE", "password").lower()
 LOCAL_USER_ID = os.environ.get("LOCAL_USER_ID", "local")
 LOCAL_USER_NAME = os.environ.get("LOCAL_USER_NAME", "Me")

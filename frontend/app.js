@@ -46,7 +46,7 @@ const store = {  // localStorage 可能被封鎖（無痕視窗等），讀寫�
   del(k) { try { localStorage.removeItem(k); } catch { /* 忽略 */ } },
 };
 let customColor = store.get("lantern.customColor", "#7f9ea0");
-const AUTO = { "auto:novelty": "新穎", "auto:method": "方法", "auto:result": "結果" };
+const AUTO = { "auto:novelty": T("新穎"), "auto:method": T("方法"), "auto:result": T("結果") };
 
 const S = {
   paper: null, pdf: null, scale: 1.2, pages: [], annotations: [], figures: [], refs: [],
@@ -67,7 +67,7 @@ async function api(path, opts = {}) {
   });
   // 沒登入或登入失效；已經在用（有 view）才算中途失效，登入頁改顯示休息的薛西弗斯
   if (r.status === 401 && document.body.dataset.view !== "login") showLogin(!!document.body.dataset.view);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) throw new Error(said((await r.json().catch(() => ({}))).detail) || r.statusText);
   return r.json();
 }
 
@@ -89,7 +89,7 @@ async function stream(path, { body, method = "POST", signal, onWait } = {}, onTe
     method, signal, headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) throw new Error(said((await r.json().catch(() => ({}))).detail) || r.statusText);
   const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "", full = "";
@@ -103,14 +103,14 @@ async function stream(path, { body, method = "POST", signal, onWait } = {}, onTe
       buf = buf.slice(i + 2);
       if (line === "[DONE]") return full;
       const msg = JSON.parse(line);
-      if (msg.error) throw new Error(msg.error);
+      if (msg.error) throw new Error(said(msg.error));
       if (msg.wait) { onWait?.(msg.wait); continue; }
       if (msg.t === undefined) { onMeta?.(msg); continue; }
       full += msg.t;
       onText(full, msg.t);
     }
   }
-  throw new Error("連線中斷");  // 寫完一定有 [DONE]
+  throw new Error(T("連線中斷"));  // 寫完一定有 [DONE]
 }
 
 /* ---------------- Markdown + LaTeX 顯示 ---------------- */
@@ -123,7 +123,7 @@ const MD_SAFE = {
 const outside = (t) => `<span class="mdout">${escapeHTML(t)}</span>`;
 marked.use({ renderer: { image: (href, title, text) => {
   let host = ""; try { host = new URL(href, location.href).host; } catch { /* 網址壞掉就不寫 */ }
-  return outside(`圖片沒有載入${text ? `：${text}` : ""}${host ? `（來自 ${host}）` : ""}`);
+  return outside(T`圖片沒有載入${text ? T`：${text}` : ""}${host ? T`（來自 ${host}）` : ""}`);
 } } });
 DOMPurify.addHook("afterSanitizeAttributes", (n) => {
   if (n.hasAttribute?.("class") && !/^(pref|mdout|mdurl|language-[\w-]+)$/.test(n.className)) n.removeAttribute("class");  // 不能冒用介面的樣式
@@ -136,6 +136,17 @@ DOMPurify.addHook("afterSanitizeAttributes", (n) => {
     const s = n.ownerDocument.createElement("span"); s.className = "mdurl"; s.textContent = full.length > 80 ? full.slice(0, 80) + "…" : full; n.append(s);
   }
 });
+/** 標上這段字的語言和方向。看字母，不看設定：以前的回答可能是別種語言。
+ *  瀏覽器靠 lang 選對字形（日文的「直」和中文不同），靠 dir 知道阿拉伯文、希伯來文從右邊開始。 */
+const SCRIPTS = { ja: /[\u3040-\u30ff]/g, ko: /[\uac00-\ud7a3]/g, ar: /[\u0600-\u06ff]/g, he: /[\u0590-\u05ff]/g, hi: /[\u0900-\u097f]/g, bn: /[\u0980-\u09ff]/g, th: /[\u0e00-\u0e7f]/g, zh: /[\u4e00-\u9fff]/g };
+function speak(el, text) {
+  const n = text.match(/\p{L}/gu)?.length || 0, set = langCode();
+  let c = n ? Object.keys(SCRIPTS).find((k) => (text.match(SCRIPTS[k])?.length || 0) > n * .2) : set;
+  if (c === "ar" && /[\u067e\u0686\u0698\u06a9\u06af\u06cc]/.test(text)) c = "fa";  // 波斯文才有的字母
+  if (c === "zh") c = set === "zh-CN" ? "zh-Hans" : "zh-Hant";
+  el.lang = c || (/^(zh|ja|ko|ar|fa|he|hi|bn|th)/.test(set) || !set ? "en" : set);
+  el.dir = /^(ar|fa|he)$/.test(c) ? "rtl" : "ltr";
+}
 function renderMD(el, text) {
   // 先把公式挖出來，避免 marked 把 _ 和 * 當成斜體
   const math = [];
@@ -150,6 +161,7 @@ function renderMD(el, text) {
     .replace(/<\/a>(?=<a class="pref")/g, "</a> ");
   el.innerHTML = DOMPurify.sanitize(html, MD_SAFE);  // 一定放最後：前面補進去的東西也要檢查
   el.classList.add("md");
+  speak(el, text);
   try {
     renderMathInElement(el, {
       delimiters: [
@@ -172,7 +184,7 @@ function escapeHTML(s) {
 const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 // 外部資料（Semantic Scholar）給的網址只接受 http(s)，擋掉 javascript: 之類
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? escapeHTML(u) : "#");
-const fmtDate = (t) => new Date(t * 1000).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" });
+const fmtDate = (t) => new Date(t * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" });
 
 /** 滑鼠座標底下的字：回傳 Range（startContainer = 文字節點、startOffset = 第幾個字）。 */
 function caretAt(x, y) {
@@ -206,19 +218,19 @@ function renderLibrary() {
   ul.innerHTML = "";
   const shown = sideList.filter((p) => (!tagFilter || p.tags.includes(tagFilter))
     && (!q || `${p.title} ${p.filename} ${p.tags.join(" ")}`.toLowerCase().includes(q)));
-  if (!sideList.length) ul.innerHTML = '<li class="muted small">還沒有論文</li>';
-  else if (!shown.length) ul.innerHTML = '<li class="muted small">沒有符合的論文；按 Enter 搜尋全文</li>';
+  if (!sideList.length) ul.innerHTML = `<li class="muted small">${T("還沒有論文")}</li>`;
+  else if (!shown.length) ul.innerHTML = `<li class="muted small">${T("沒有符合的論文；按 Enter 搜尋全文")}</li>`;
   for (const p of shown) {
     const li = document.createElement("li");
     li.dataset.id = p.id;
     li.innerHTML = `<div class="ptitle"><span>${escapeHTML(p.title || p.filename)}</span>
         ${p.tags.length ? `<div class="ptags">${p.tags.map((t) => `<span>#${escapeHTML(t)}</span>`).join(" ")}</div>` : ""}</div>
-      <button class="del tagbtn" data-k="tag" title="編輯標籤">#</button>`;
+      <button class="del tagbtn" data-k="tag" title="${T("編輯標籤")}">#</button>`;
     if (S.paper && S.paper.id === p.id) { li.classList.add("on"); li.setAttribute("aria-current", "page"); }
     li.onclick = async (e) => {
       const k = e.target.dataset.k;
       if (k === "tag") {
-        const v = prompt("標籤（用逗號分隔，例如：NLP, 待讀）", p.tags.join(", "));
+        const v = prompt(T("標籤（用逗號分隔，例如：NLP, 待讀）"), p.tags.join(", "));
         if (v === null) return;
         p.tags = (await api(`/api/papers/${p.id}`, { method: "PATCH", body: { tags: v.split(/[,，]/) } })).tags;
         renderLibrary();
@@ -229,7 +241,7 @@ function renderLibrary() {
 }
 async function loadSideList() {
   const ws = S.fromWs;
-  $("#sideHead").textContent = ws ? "同主題的論文" : "全部論文";
+  $("#sideHead").textContent = ws ? T("同主題的論文") : T("全部論文");
   const list = ws ? await api(`/api/papers?workspace=${encodeURIComponent(ws.id)}`) : (await loadLibrary(), library);
   if (S.fromWs !== ws) return;  // 等的時候又換了來源
   sideList = list;
@@ -243,9 +255,9 @@ $("#libSearch").addEventListener("keydown", async (e) => {
   if (q.length < 2) return;
   const out = $("#searchList");
   $("#searchOut").hidden = false;
-  out.innerHTML = '<li class="muted small">搜尋中…</li>';
+  out.innerHTML = `<li class="muted small">${T("搜尋中…")}</li>`;
   const hits = await api(`/api/search?q=${encodeURIComponent(q)}`);
-  out.innerHTML = hits.length ? "" : '<li class="muted small">所有論文裡都找不到</li>';
+  out.innerHTML = hits.length ? "" : `<li class="muted small">${T("所有論文裡都找不到")}</li>`;
   const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
   for (const h of hits) {
     const li = document.createElement("li");
@@ -280,8 +292,8 @@ function pushLater(place, size = 32, text = "", cls = "sis-line") {
 function toast(html) {
   const region = $("#toastRegion");
   region.querySelector(".toast")?.remove();  // 一次只留一張（同一畫面只出現一個薛西弗斯）
-  region.insertAdjacentHTML("beforeend", `<dialog open class="toast" aria-label="提示"><div class="toast-body"><div class="toast-description">${html}</div></div>
-    <form method="dialog" class="toast-close"><button class="btn btn-quiet btn-square btn-xs" aria-label="關閉"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button></form></dialog>`);
+  region.insertAdjacentHTML("beforeend", `<dialog open class="toast" aria-label="${T("提示")}"><div class="toast-body"><div class="toast-description">${html}</div></div>
+    <form method="dialog" class="toast-close"><button class="btn btn-quiet btn-square btn-xs" aria-label="${T("關閉")}"><svg class="icon" aria-hidden="true"><use href="#i-close-16"/></svg></button></form></dialog>`);
   const t = region.lastElementChild;
   t.addEventListener("close", () => t.remove());
   setTimeout(() => t.isConnected && t.close(), 5000);
@@ -289,30 +301,30 @@ function toast(html) {
 
 async function ingest(promise, st = $("#ingestStatus")) {
   const stay = document.body.dataset.view === "ws";  // 研究主題頁上傳：留在原頁，新卡片排最前面
-  st.innerHTML = `<span class="sis-line">${sisyphus("push", 32)}解析中…（擷取文字、建立索引）</span>`;
+  st.innerHTML = `<span class="sis-line">${sisyphus("push", 32)}${T("解析中…（擷取文字、建立索引）")}</span>`;
   try {
     const res = await promise;
-    st.textContent = res.duplicate ? `這篇已經在論文庫裡${stay && curWs ? "，已加入這個研究主題" : ""}`
-      : `完成：${res.num_pages} 頁、${res.chunks} 個段落`;
+    st.textContent = res.duplicate ? T`這篇已經在論文庫裡${stay && curWs ? T("，已加入這個研究主題") : ""}`
+      : T`完成：${res.num_pages} 頁、${res.chunks} 個段落`;
     if (res.scanned_pages) {
       // 掃描版：沒文字層的頁要靠 OCR，否則 AI 讀不到內容
       const msg = res.ocr_pages
-        ? `其中 ${res.scanned_pages} 頁是掃描圖片，已用 OCR 轉成文字（這些頁無法選字與自動標註）`
+        ? T`其中 ${res.scanned_pages} 頁是掃描圖片，已用 OCR 轉成文字（這些頁無法選字與自動標註）`
         : !res.ocr_enabled
-          ? `有 ${res.scanned_pages} 頁是掃描圖片，OCR 已關閉（OCR_ENABLED=false），AI 讀不到這些頁`
-          : `有 ${res.scanned_pages} 頁是掃描圖片，OCR 失敗：${res.ocr_error}`;
+          ? T`有 ${res.scanned_pages} 頁是掃描圖片，OCR 已關閉（OCR_ENABLED=false），AI 讀不到這些頁`
+          : T`有 ${res.scanned_pages} 頁是掃描圖片，OCR 失敗：${said(res.ocr_error)}`;
       st.innerHTML += `<br><span class="${res.ocr_pages ? "warn" : "err"}">${escapeHTML(msg)}</span>`;
     }
     await loadLibrary();
     if (stay) renderWsCards(curWs); else openPaper(res.id);
   } catch (e) {
-    st.innerHTML = `<span class="sis-line">${sisyphus("fall", 48)}<span class="err">沒有匯入：${escapeHTML(e.message)}。論文庫沒有變動；確認檔案是 PDF（或 arXiv 編號、網址正確）後再試一次。</span></span>`;
+    st.innerHTML = `<span class="sis-line">${sisyphus("fall", 48)}<span class="err">${T`沒有匯入：${escapeHTML(e.message)}。論文庫沒有變動；確認檔案是 PDF（或 arXiv 編號、網址正確）後再試一次。`}</span></span>`;
   }
 }
 
 // ws：有帶就同時加入那個 workspace；st：顯示進度的元素
 function uploadFile(file, ws, st) {
-  if (file.size > 150 * 1024 * 1024) return ingest(Promise.reject(new Error("PDF 超過 150 MB")), st);  // 和後端 MAX_PDF_BYTES 一樣；先擋，不用傳完才知道
+  if (file.size > 150 * 1024 * 1024) return ingest(Promise.reject(new Error(T("PDF 超過 150 MB"))), st);  // 和後端 MAX_PDF_BYTES 一樣；先擋，不用傳完才知道
   const fd = new FormData();
   fd.append("file", file);
   if (ws) fd.append("workspace", ws);
@@ -326,14 +338,14 @@ async function openPaper(id) {
   S.paper = await api(`/api/papers/${id}`);
   document.body.classList.toggle("ro", RO());
   $("#roBanner").hidden = !RO();
-  $("#roBanner").textContent = RO() ? `管理者檢視：${S.paper.owner}（唯讀）` : "";
+  $("#roBanner").textContent = RO() ? T`管理者檢視：${S.paper.owner}（唯讀）` : "";
   if (RO() && $('.tabs [data-tab="notebook"]').classList.contains("on")) openPanel("read");
   // 從研究主題頁（或它的 Wiki）打開才記下來源；在閱讀頁裡換篇沿用原來的
   if (document.body.dataset.view !== "reader") S.fromWs = curWs;
   setView("reader");
   if (store.get("lantern.night", "") && !isNight()) setNight(true);
-  $("#backName").textContent = S.fromWs?.name || "全部論文";
-  $("#btnHome").setAttribute("aria-label", `回到${S.fromWs ? `研究主題「${S.fromWs.name}」` : "全部論文"}`);
+  $("#backName").textContent = S.fromWs?.name || T("全部論文");
+  $("#btnHome").setAttribute("aria-label", T`回到${S.fromWs ? T`研究主題「${S.fromWs.name}」` : T("全部論文")}`);
   loadSideList().catch(() => {});
   loadNote(id);
   S.annotations = await api(`/api/papers/${id}/annotations`);
@@ -346,7 +358,7 @@ async function openPaper(id) {
   $("#pageTotal").textContent = `/ ${S.paper.num_pages}`;
   renderOutline(S.paper.outline);
   S.firstPage?.();
-  S.firstPage = pushLater((w) => $(".stage").append(w), 64, "打開論文中…", "vwait");  // renderPage 畫好第一頁就收
+  S.firstPage = pushLater((w) => $(".stage").append(w), 64, T("打開論文中…"), "vwait");  // renderPage 畫好第一頁就收
   try {
     S.pdf = await pdfjsLib.getDocument({ url: `/api/papers/${id}/pdf`, isEvalSupported: false }).promise;
   } catch (e) {
@@ -356,11 +368,9 @@ async function openPaper(id) {
   buildPages();
   renderInfo();
   renderActivity();
-  $("#summaryOut").innerHTML = "";
-  if (S.paper.summary) renderMD($("#summaryOut"), S.paper.summary);
-  showGist(false);
+  drawSummary();
   loadPaperWiki(id);
-  $("#relatedList").innerHTML = '<li class="muted small">按上方按鈕取得推薦（資料來自 Semantic Scholar）。</li>';
+  $("#relatedList").innerHTML = `<li class="muted small">${T("按上方按鈕取得推薦（資料來自 Semantic Scholar）。")}</li>`;
   closeAiCard();
   loadChat();
   history.replaceState(null, "", `#${id}`);
@@ -375,15 +385,15 @@ function buildPages() {
     const b = document.createElement("div");
     b.className = "banner";
     b.textContent = oc
-      ? `這份 PDF 有 ${sc} 頁是掃描圖片，已用 OCR 轉成文字：聊天、摘要可用；這些頁無法選字，請改用「框選」問 AI。`
-      : `這份 PDF 有 ${sc} 頁是掃描圖片且沒有 OCR，AI 讀不到這些頁。請設定視覺模型後重新匯入，或改用「框選」。`;
+      ? T`這份 PDF 有 ${sc} 頁是掃描圖片，已用 OCR 轉成文字：聊天、摘要可用；這些頁無法選字，請改用「框選」問 AI。`
+      : T`這份 PDF 有 ${sc} 頁是掃描圖片且沒有 OCR，AI 讀不到這些頁。請設定視覺模型後重新匯入，或改用「框選」。`;
     wrap.appendChild(b);
   }
   const hid = S.paper.hidden || [];
   if (hid.length) {  // 看不見的字：可能是藏給 AI 看的指令，也可能只是排版殘留，讓使用者自己判斷
     const b = document.createElement("details");
     b.className = "banner hid";
-    b.innerHTML = `<summary>這份 PDF 有 ${hid.length} 頁藏著看不見的文字，沒有交給 AI</summary><ul>${hid.map((h) => `<li><span>第 ${h.page + 1} 頁</span>${escapeHTML(h.text)}</li>`).join("")}</ul>`;
+    b.innerHTML = `<summary>${T`這份 PDF 有 ${hid.length} 頁藏著看不見的文字，沒有交給 AI`}</summary><ul>${hid.map((h) => `<li><span>${T`第 ${h.page + 1} 頁`}</span>${escapeHTML(h.text)}</li>`).join("")}</ul>`;
     wrap.appendChild(b);
   }
   S.observer?.disconnect();
@@ -403,7 +413,7 @@ function buildPages() {
     const size = `width:${w * S.scale}px;height:${h * S.scale}px`;
     row.innerHTML = `<div class="page" data-page="${i}" style="${size}"><div class="hlLayer"></div><div class="selLayer"></div>
         <div class="pno">${i + 1} / ${S.paper.num_pages}</div></div>
-      <div class="twin" data-page="${i}" style="${size}"><div class="trLayer"></div><div class="pno">譯 ${i + 1}</div></div>`;
+      <div class="twin" data-page="${i}" style="${size}"><div class="trLayer"></div><div class="pno">${T`譯 ${i + 1}`}</div></div>`;
     wrap.appendChild(row);
     const el = $(".page", row);
     S.pages.push({ el, twin: $(".twin", row), rendered: false });
@@ -539,7 +549,7 @@ function drawLabels(i, layer) {
       b.className = `mlabel out ${s} ${k}`;
       b.style.top = `${y}px`;
       b.textContent = AUTO[a.kind];
-      b.title = "在筆記中查看";
+      b.title = T("在筆記中查看");
       const hot = (on) => {
         path.classList.toggle("hot", on);
         dot.classList.toggle("hot", on);
@@ -629,7 +639,7 @@ function drawRail() {
   }
   $(".rticks", rail).innerHTML = [...top].map(([p, y]) => {
     const el = S.pages[p]?.el;  // .page 的 offsetParent 是 #viewer（position: relative），offsetTop 就是捲動座標
-    return el ? `<button class="rtick" tabindex="-1" data-page="${p}" aria-label="跳到第 ${p + 1} 頁（有標註）"
+    return el ? `<button class="rtick" tabindex="-1" data-page="${p}" aria-label="${T`跳到第 ${p + 1} 頁（有標註）`}"
       style="top:${((el.offsetTop + y * el.offsetHeight) / H) * 100}%"></button>` : "";
   }).join("");
   $(".rend", rail).textContent = S.pages.length;
@@ -648,7 +658,7 @@ function syncRail() {
   rail.classList.toggle("at-end", cur === n || top + h / 2 > 92);
   for (const el of [rail, ridge]) {
     el.setAttribute("aria-valuenow", cur);
-    el.setAttribute("aria-valuetext", `第 ${cur} 頁，共 ${n} 頁`);
+    el.setAttribute("aria-valuetext", T`第 ${cur} 頁，共 ${n} 頁`);
   }
   if (isNight()) syncRidge();
 }
@@ -875,10 +885,10 @@ $("#panelFloat").onclick = () => setPanelFloat(true);
 // 停在右側 ↔ 下方（記在這台瀏覽器）；收起用頂列同一個面板鈕再打開
 function setPanelBottom(on) {
   mainEl.classList.toggle("bottompanel", on);
-  const b = $("#panelBottom"), t = on ? "移回右側" : "移到閱讀區下方";
+  const b = $("#panelBottom"), t = on ? T("移回右側") : T("移到閱讀區下方");
   b.title = t; b.setAttribute("aria-label", t);
   $("use", b).setAttribute("href", on ? "#i-dock-right" : "#i-dock-bottom");
-  $("#panelGrip").title = on ? "拖曳調整高度" : "拖曳調整寬度";
+  $("#panelGrip").title = on ? T("拖曳調整高度") : T("拖曳調整寬度");
   $("#panelGrip").setAttribute("aria-orientation", on ? "horizontal" : "vertical");
   store.set("lantern.panelBottom", on ? "1" : "");
 }
@@ -921,7 +931,7 @@ function setLamp(kind, v = lampV[kind]) {
   $$("#lampKind button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === kind));
   const knob = $("#lampKnob"), pct = Math.round(v * 100);
   knob.style.setProperty("--v", v); knob.setAttribute("aria-valuenow", pct);
-  knob.setAttribute("aria-valuetext", `${kind === "spot" ? "聚光" : "檯燈"}範圍 ${Math.round(k * 100)}%`);
+  knob.setAttribute("aria-valuetext", T`${kind === "spot" ? T("聚光") : T("檯燈")}範圍 ${Math.round(k * 100)}%`);
 }
 for (const k of ["desk", "spot"]) lampV[k] = parseFloat(store.get(`lantern.lamp.${k}`, "")) || LAMP_V;
 { const last = store.get("lantern.lampKind", "") === "spot" ? ["desk", "spot"] : ["spot", "desk"]; last.forEach((k) => setLamp(k)); }  // 兩種都套用一次，上次用的放最後
@@ -996,10 +1006,10 @@ function drawRidge() {
   const secs = outline.filter((o) => o.level === lv).map((o) => ({ ...o, x: at(o.page) })).filter((o, i, a) => !i || o.x - a[i - 1].x > 14);
   $(".rgmarks", ridge).innerHTML = secs.map((o, i) => {
     const room = (secs[i + 1]?.x ?? W - 72) - o.x - 16;
-    return `<button class="rgsec${room < 64 ? " tight" : ""}" tabindex="-1" data-page="${o.page}" style="left:${o.x}px;top:${groundY(o.x)}px;--room:${Math.max(room, 64)}px;--dy:${ridge.clientHeight - groundY(o.x) - 20}px" title="${escapeHTML(o.title)}，第 ${o.page + 1} 頁"><svg aria-hidden="true"><use href="#i-cairn"/></svg><span>${escapeHTML(o.title)}</span></button>`;
+    return `<button class="rgsec${room < 64 ? " tight" : ""}" tabindex="-1" data-page="${o.page}" style="left:${o.x}px;top:${groundY(o.x)}px;--room:${Math.max(room, 64)}px;--dy:${ridge.clientHeight - groundY(o.x) - 20}px" title="${T`${escapeHTML(o.title)}，第 ${o.page + 1} 頁`}"><svg aria-hidden="true"><use href="#i-cairn"/></svg><span>${escapeHTML(o.title)}</span></button>`;
   }).join("") + S.annotations.filter((a) => !AUTO[a.kind] && a.rects[0]).map((a) => {
     const x = at(a.page, a.rects[0][1]);
-    return `<button class="rgnote" tabindex="-1" data-page="${a.page}" style="left:${x}px;top:${groundY(x)}px" title="${escapeHTML(`第 ${a.page + 1} 頁：${(a.comment || a.text).slice(0, 60)}`)}"></button>`;
+    return `<button class="rgnote" tabindex="-1" data-page="${a.page}" style="left:${x}px;top:${groundY(x)}px" title="${escapeHTML(T`第 ${a.page + 1} 頁：${(a.comment || a.text).slice(0, 60)}`)}"></button>`;
   }).join("");
   syncRidge();
 }
@@ -1071,7 +1081,7 @@ function tidyOutline(items) {
     let j = i;
     while (j < items.length && BACK.test(items[j].title.trim()) && items[j].level === items[i].level) j++;
     if (j - i < 2) { out.push(items[i++]); continue; }
-    out.push({ level: items[i].level, page: items[i].page, title: "聲明與致謝", back: true }, ...items.slice(i, j).map((x) => ({ ...x, level: x.level + 1 })));
+    out.push({ level: items[i].level, page: items[i].page, title: T("聲明與致謝"), back: true }, ...items.slice(i, j).map((x) => ({ ...x, level: x.level + 1 })));
     i = j;
   }
   return out;
@@ -1084,7 +1094,7 @@ function renderOutline(items) {
 }
 function drawOutline() {
   const ul = $("#outline");
-  ul.innerHTML = outline.length ? "" : '<li class="muted small">這份 PDF 沒有目錄，可按「AI 生成」</li>';
+  ul.innerHTML = outline.length ? "" : `<li class="muted small">${T("這份 PDF 沒有目錄，可按「AI 生成」")}</li>`;
   const closedAt = [];  // 目前被收起的祖先層級
   for (const it of outline) {
     while (closedAt.length && closedAt[closedAt.length - 1] >= it.level) closedAt.pop();
@@ -1116,7 +1126,7 @@ function markOutline() {
 }
 $("#btnAiOutline").onclick = async () => {
   if (!S.paper) return;
-  $("#outline").innerHTML = '<li class="muted small">生成中…</li>';
+  $("#outline").innerHTML = `<li class="muted small">${T("生成中…")}</li>`;
   try { renderOutline(await api(`/api/papers/${S.paper.id}/outline-ai`)); }
   catch (e) { $("#outline").innerHTML = `<li class="err small">${escapeHTML(e.message)}</li>`; }
 };
@@ -1126,9 +1136,9 @@ const selBar = $("#selBar");
 let lastSel = null;
 
 $("#palette").innerHTML = COLORS.map((c, i) =>
-  `<button class="sw ${c}" data-color="${c}" title="螢光筆 ${i + 1}">${i + 1}</button>`).join("") +
-  `<span class="customsw"><button class="sw" data-color="custom" title="自訂色">6</button>
-   <input type="color" id="customColor" title="換自訂色（選好就直接畫上）" aria-label="自訂螢光筆顏色"></span>`;
+  `<button class="sw ${c}" data-color="${c}" title="${T`螢光筆 ${i + 1}`}">${i + 1}</button>`).join("") +
+  `<span class="customsw"><button class="sw" data-color="custom" title="${T("自訂色")}">6</button>
+   <input type="color" id="customColor" title="${T("換自訂色（選好就直接畫上）")}" aria-label="${T("自訂螢光筆顏色")}"></span>`;
 const customSw = $('#palette [data-color="custom"]');
 function setCustomColor(c) {
   customColor = c;
@@ -1329,11 +1339,11 @@ async function selAction(act, question = "") {
   if (act === "comment") return commentEditor(sel);
   if (act === "quote") { getSelection().removeAllRanges(); return quoteToNote(text, page); }
   if (act === "translate") {
-    return aiCard({ title: "翻譯", anchor: box, quote, url: `${base}/translate`, body: { text, page } });
+    return aiCard({ title: T("翻譯"), anchor: box, quote, url: `${base}/translate`, body: { text, page } });
   }
   // explain / ask：結果記到活動面板的「解釋」
   aiCard({
-    title: question ? `問：${question}` : "解釋", anchor: box, quote, question,
+    title: question ? T`問：${question}` : T("解釋"), anchor: box, quote, question,
     url: `${base}/explain`, body: { text, page, question },
     followup: textFollowup(text, page),
     save: (thread) => addAnnotation({ page, rects, text, kind: "explain", color: "explain", comment: thread }),
@@ -1410,15 +1420,15 @@ const stopCard = () => $$(".ans", card).forEach((a) => a.stop?.());  // 沒人�
 function runBar(target, size, label, onStop, follow) {
   const b = document.createElement("div");
   b.className = "runbar";
-  b.innerHTML = `<span class="sis-line">${size ? sisyphus("push", size) : ""}<span class="muted small" role="status">${label}</span></span><button type="button" class="small">停止</button>`;
+  b.innerHTML = `<span class="sis-line">${size ? sisyphus("push", size) : ""}<span class="muted small" role="status">${label}</span></span><button type="button" class="small">${T("停止")}</button>`;
   $("button", b).onclick = onStop;
   const line = $(".sis-line", b), say = (t) => { $("[role=status]", b).textContent = t; };
   const show = setTimeout(() => { target.after(b); follow?.(); }, 400);
   let slow;
-  const think = () => { slow = setTimeout(() => say("模型還在想…"), 10000); };
+  const think = () => { slow = setTimeout(() => say(T("模型還在想…")), 10000); };
   think();
   return {
-    wait(w) { clearTimeout(slow); if (w === "queue") say("排隊中，輪到你就開始"); else { say(label); think(); } },
+    wait(w) { clearTimeout(slow); if (w === "queue") say(T("排隊中，輪到你就開始")); else { say(label); think(); } },
     writing() { clearTimeout(slow); line.remove(); },
     end() { clearTimeout(slow); clearTimeout(show); b.remove(); },
   };
@@ -1428,7 +1438,7 @@ function runBar(target, size, label, onStop, follow) {
  * 串流一段回答到 target，回傳完整文字；停掉或失敗回 null，寫好的字留著。
  * wait：第一段文字出來前放多大的推石（0 = 不放）；draw：怎麼畫；again：按「再試一次」時做什麼；follow：下面多出東西時怎麼捲。target.stop() 可以從外面停。
  */
-async function streamInto(target, url, body, { method = "POST", wait = 0, onMeta, draw = renderMD, label = "回答中…", again, follow } = {}) {
+async function streamInto(target, url, body, { method = "POST", wait = 0, onMeta, draw = renderMD, label = T("回答中…"), again, follow } = {}) {
   const ctl = new AbortController(), bar = runBar(target, wait, label, () => ctl.abort(), follow);
   let got = "";
   target.stop = () => ctl.abort();
@@ -1442,7 +1452,7 @@ async function streamInto(target, url, body, { method = "POST", wait = 0, onMeta
     const p = document.createElement("p"), stopped = e.name === "AbortError";
     p.className = "cut small";
     p.setAttribute("role", "status");
-    p.innerHTML = `<span class="${stopped ? "muted" : "err"}">${stopped ? "已停止" : escapeHTML(e.message)}</span>${again ? '<button type="button" class="small">再試一次</button>' : ""}`;
+    p.innerHTML = `<span class="${stopped ? "muted" : "err"}">${stopped ? T("已停止") : escapeHTML(e.message)}</span>${again ? `<button type="button" class="small">${T("再試一次")}</button>` : ""}`;
     if (again) $("button", p).onclick = again;
     got ? draw(target, got) : target.replaceChildren();
     target.append(p);
@@ -1460,7 +1470,7 @@ async function streamInto(target, url, body, { method = "POST", wait = 0, onMeta
  * save(answer)：第一段回答完成後呼叫（存解釋紀錄）；followup(q) 回傳 {url, body}：卡片底部可以追問。
  */
 // 解釋紀錄的格式：第一段 + 每次追問以 --- 分隔。** 後面要空一格，否則緊接全形冒號時粗體不會生效
-const qa = (q, a) => (q ? `**問：** ${q}\n\n${a}` : a);
+const qa = (q, a) => (q ? T`**問：** ${q}\n\n${a}` : a);
 
 /**
  * prior + annId：從「標註」分頁接續舊對話（不重新產生，直接顯示先前的問答）。
@@ -1564,9 +1574,9 @@ function makeDraggable(el, handle) {
 /* ---------------- 註解 ---------------- */
 function commentEditor(sel) {
   const quote = `<blockquote>${escapeHTML(sel.text.slice(0, 220))}</blockquote>`;
-  aiCard({ title: "新增註解", anchor: sel.box, quote,
-           html: `<textarea class="cedit" rows="4" placeholder="寫下你的想法或疑問…"></textarea>
-                  <div class="row end"><button class="link small" data-c="cancel">取消</button><button data-c="save">儲存</button></div>` });
+  aiCard({ title: T("新增註解"), anchor: sel.box, quote,
+           html: `<textarea class="cedit" rows="4" placeholder="${T("寫下你的想法或疑問…")}"></textarea>
+                  <div class="row end"><button class="link small" data-c="cancel">${T("取消")}</button><button data-c="save">${T("儲存")}</button></div>` });
   const ta = $(".cedit", card);
   ta.focus();
   $('[data-c="cancel"]', card).onclick = closeAiCard;
@@ -1667,11 +1677,11 @@ function showFigure(fig, x, y) {
   clearTimeout(figHideT);
   figKey = `${fig.kind}${fig.num}`;
   const src = `/api/papers/${S.paper.id}/figures/${fig.kind}/${fig.num}.png`;
-  const label = fig.kind === "table" ? "表" : "圖";
+  const label = fig.kind === "table" ? T("表") : T("圖");
   figCard.innerHTML = `<img src="${src}" alt="">
     <div class="small cap">${escapeHTML(fig.caption)}</div>
-    <div class="acts"><button class="link small" data-k="go">跳到第 ${fig.page + 1} 頁 →</button>
-    <button class="link small" data-k="ai">${icon("explain")}請 AI 解釋這張${label}</button></div>`;
+    <div class="acts"><button class="link small" data-k="go">${T`跳到第 ${fig.page + 1} 頁 →`}</button>
+    <button class="link small" data-k="ai">${icon("explain")}${T`請 AI 解釋這張${label}`}</button></div>`;
   figCard.hidden = false;
   const w = 460;
   figCard.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`;
@@ -1738,14 +1748,14 @@ async function showCite(items, at) {
   const c = $("#citeCard");
   c.hidden = false;
   placeFloating(c, at, 440);
-  c.innerHTML = '<span class="muted small">查詢中…</span>';
+  c.innerHTML = `<span class="muted small">${T("查詢中…")}</span>`;
   const parts = await Promise.all(items.slice(0, 5).map((it) => api(it.url).catch(() => null)));
   c.innerHTML = "";
   parts.forEach((r, k) => {
     const div = document.createElement("div");
     div.className = "cite";
     if (!r || !r.raw) {
-      div.innerHTML = `<p class="muted small">${escapeHTML(items[k].label)} 找不到這筆參考文獻</p>`;
+      div.innerHTML = `<p class="muted small">${T`${escapeHTML(items[k].label)} 找不到這筆參考文獻`}</p>`;
       return c.appendChild(div);
     }
     const p = r.paper, abs = p?.abstract || "";
@@ -1754,7 +1764,7 @@ async function showCite(items, at) {
     // 原文連結：DOI 優先（學校網路下通常能直接看全文），沒有 Semantic Scholar 資料時從參考文獻原文抓
     const doi = p?.externalIds?.DOI || (r.raw.match(/\b10\.\d{4,9}\/[^\s,;]+/) || [""])[0].replace(/[.)]+$/, "");
     const q = p?.title || r.raw.replace(/^\[\d+\]\s*/, "").slice(0, 160);
-    const links = [doi && `<a href="${safeUrl(`https://doi.org/${doi}`)}" target="_blank" rel="noopener">原文（DOI）</a>`,
+    const links = [doi && `<a href="${safeUrl(`https://doi.org/${doi}`)}" target="_blank" rel="noopener">${T("原文（DOI）")}</a>`,
                    ax && `<a href="${safeUrl(`https://arxiv.org/abs/${ax}`)}" target="_blank" rel="noopener">arXiv</a>`,
                    `<a href="${safeUrl(`https://scholar.google.com/scholar?q=${encodeURIComponent(q)}`)}" target="_blank" rel="noopener">Google Scholar</a>`]
       .filter(Boolean).join("　");
@@ -1762,23 +1772,23 @@ async function showCite(items, at) {
       ${p ? `<h4><a href="${safeUrl(p.url)}" target="_blank" rel="noopener">${escapeHTML(p.title)}</a></h4>
         <div class="small muted">${escapeHTML((p.authors || []).slice(0, 4).map((a) => a.name).join(", "))}${(p.authors || []).length > 4 ? ` +${p.authors.length - 4}` : ""}
         　${escapeHTML(p.venue || "")} ${p.year ?? ""}</div>
-        ${abs ? `<p class="small abs">${escapeHTML(abs)}</p>${abs.length > 260 ? '<button class="link small" data-k="more">展開</button>' : ""}` : ""}`
+        ${abs ? `<p class="small abs">${escapeHTML(abs)}</p>${abs.length > 260 ? `<button class="link small" data-k="more">${T("展開")}</button>` : ""}` : ""}`
         : `<div class="raw">${escapeHTML(r.raw)}</div>`}
       ${r.note ? `<div class="small warn">${escapeHTML(r.note)}</div>` : ""}
       <div class="small links">${links}</div>
       <div class="acts">
-        <button class="chip" data-k="why">為何引用？</button>
+        <button class="chip" data-k="why">${T("為何引用？")}</button>
         <button class="chip" data-k="bib">BibTeX</button>
-        ${ax ? (have ? '<span class="small muted">✓ 已在論文庫</span>' : '<button class="chip" data-k="save">存到論文庫</button>') : ""}
+        ${ax ? (have ? `<span class="small muted">${T("✓ 已在論文庫")}</span>` : `<button class="chip" data-k="save">${T("存到論文庫")}</button>`) : ""}
         ${p ? `<span class="small muted cnt">${icon("quote")}${p.citationCount ?? "?"}</span>` : ""}
       </div>
       <div class="why"></div>`;
     div.addEventListener("click", async (e) => {
       const kk = e.target.closest("[data-k]")?.dataset.k;
       if (kk === "more") { $(".abs", div).classList.add("open"); e.target.remove(); }
-      if (kk === "bib") { navigator.clipboard.writeText(bibtex(r)); e.target.textContent = "已複製"; }
+      if (kk === "bib") { navigator.clipboard.writeText(bibtex(r)); e.target.textContent = T("已複製"); }
       if (kk === "save") {
-        e.target.disabled = true; e.target.textContent = "匯入中…";
+        e.target.disabled = true; e.target.textContent = T("匯入中…");
         ingest(api("/api/papers/arxiv", { method: "POST", body: { url: ax } }));
       }
       if (kk === "why") {
@@ -1862,17 +1872,17 @@ function explainCrop(question) {
   const rect = [Math.min(x0, x1) / pr.width, Math.min(y0, y1) / pr.height, Math.max(x0, x1) / pr.width, Math.max(y0, y1) / pr.height];
   const anchor = box.getBoundingClientRect();
   $("#cropBar").hidden = true;
-  explainImage(out.toDataURL("image/png"), page, question, anchor, rect, "框選區域");
+  explainImage(out.toDataURL("image/png"), page, question, anchor, rect, T("框選區域"));
 }
 
 function explainImage(image, page, question, anchor, rect, label) {
   aiCard({
-    title: question ? `問：${question}` : `解釋${label}`, anchor, question,
+    title: question ? T`問：${question}` : T`解釋${label}`, anchor, question,
     quote: `<img class="qimg" src="${image}" alt="">`,
     url: `/api/papers/${S.paper.id}/explain-image`, body: { image, page, question },
     followup: imageFollowup(image, page),
     // color "image"：之後接續時知道要重新取框選區域的圖
-    save: (thread) => addAnnotation({ page, rects: [rect], text: `［${label}］`, kind: "explain", color: "image", comment: thread }),
+    save: (thread) => addAnnotation({ page, rects: [rect], text: T`［${label}］`, kind: "explain", color: "image", comment: thread }),
   });
 }
 
@@ -1888,10 +1898,10 @@ async function resumeExplain(a, anchor) {
     const [x0, y0, x1, y1] = a.rects[0];
     const blob = await (await fetch(`/api/papers/${S.paper.id}/region.png?page=${a.page}&x0=${x0}&y0=${y0}&x1=${x1}&y1=${y1}`)).blob();
     const image = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
-    return aiCard({ title: `接續：${short}`, anchor, quote: `<img class="qimg" src="${image}" alt="">`,
+    return aiCard({ title: T`接續：${short}`, anchor, quote: `<img class="qimg" src="${image}" alt="">`,
                     followup: imageFollowup(image, a.page), prior: a.comment, annId: a.id });
   }
-  aiCard({ title: `接續：${short}`, anchor, quote: `<blockquote>${escapeHTML(a.text.slice(0, 220))}</blockquote>`,
+  aiCard({ title: T`接續：${short}`, anchor, quote: `<blockquote>${escapeHTML(a.text.slice(0, 220))}</blockquote>`,
            followup: textFollowup(a.text, a.page), prior: a.comment, annId: a.id });
 }
 
@@ -1900,8 +1910,20 @@ async function resumeExplain(a, anchor) {
 $("#trMode").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mode]");
   if (!b || !S.paper) return;
+  S.trWant = "";
+  if (b.dataset.mode !== "off" && langCode() === "en" && inEnglish(S.paper.abstract || "")) {
+    S.trWant = b.dataset.mode;  // 選好語言就直接翻
+    toast(`<span>${T("這篇本來就是英文。要翻成哪種語言？")}</span>`);
+    try { $("#trLang").showPicker(); } catch { $("#trLang").focus(); }
+    return;
+  }
   setTrMode(b.dataset.mode);
 });
+/** 英文摘要裡，這幾個字大約占兩成。 */
+function inEnglish(text) {
+  const w = text.toLowerCase().match(/[\p{L}]+/gu) || [];
+  return w.length > 20 && w.filter((x) => /^(the|of|and|in|to|is|for|with|a|that)$/.test(x)).length > w.length * .12;
+}
 
 function setTrMode(mode) {
   S.trMode = mode;
@@ -1957,20 +1979,21 @@ async function pumpTranslation() {
       if (S.paper?.id !== pid) return ctl.abort();  // 翻到一半換了論文
       const ev = JSON.parse(piece);
       if (ev.blocks) { blocks.push(...ev.blocks); S.tr[page] = blocks; drawTranslation(page); }
-      else if (ev.error) throw new Error(ev.error);
+      else if (ev.error) throw new Error(said(ev.error));
       else { blocks[ev.i].tr = ev.tr; drawTranslation(page, ev.i); }
     });
     if (S.paper?.id === pid && S.tr[page]) { blocks.done = true; drawTranslation(page); }
     // 拿逐句對應表（不擋下一頁翻譯）；拿到後再把翻譯前就畫好的螢光筆補同步到譯文，能查表就不問 LLM
+    // 換過語言的，記著的那段在這份譯文裡找不到，也重找
     if (S.paper?.id === pid) loadAlignMap(page).then(() => S.annotations
-      .filter((x) => x.page === page && (x.kind === "user" || AUTO[x.kind]) && !x.align).forEach(alignHighlight));
+      .filter((x) => x.page === page && (x.kind === "user" || AUTO[x.kind]) && !(x.align && blocks[x.align.block]?.tr?.includes(x.align.zh))).forEach(alignHighlight));
   } catch (e) {
     const pg = S.paper?.id === pid && e.name !== "AbortError" && S.pages[page];
     if (pg) {
       delete S.tr[page];
       for (const host of [pg.el, pg.twin]) {
         const layer = trLayer(host);
-        layer.innerHTML = `<div class="trErr">第 ${page + 1} 頁翻譯失敗：${escapeHTML(e.message)} <button type="button" class="link">再試一次</button></div>`;
+        layer.innerHTML = `<div class="trErr">${T`第 ${page + 1} 頁翻譯失敗：${escapeHTML(e.message)}`} <button type="button" class="link">${T("再試一次")}</button></div>`;
         $("button", layer).onclick = () => { layer.innerHTML = ""; queueTranslation(page, true); };
       }
     }
@@ -1991,6 +2014,7 @@ function drawTranslation(page, idx) {
   if (!pg || !blocks) return;
   for (const host of [pg.el, pg.twin]) {
     const layer = trLayer(host);
+    speak(layer, blocks.map((b) => b.tr || "").join(" "));
     const list = idx == null ? blocks.map((b, i) => [b, i]) : [[blocks[idx], idx]];
     if (idx == null) layer.innerHTML = "";
     for (const [b, i] of list) {
@@ -2043,12 +2067,19 @@ function markTranslation(i) {
   }
 }
 
-/** 從原文字級開始，縮小到譯文塞得進原文的框。size 是 PDF 的 pt，乘上縮放倍率就是畫面 px。 */
+/** 譯文塞進原文的框：從原文字級開始，放不下先收行距，再縮字。size 是 PDF 的 pt，乘上縮放倍率就是畫面 px。
+ *  德文、俄文比英文長三成，最小要跟著原文的字級，不能定死幾 px：縮小看的時候會整段切掉，放大也救不回來。 */
 function fitText(el, size = 10) {
   if (!el.offsetParent) return;  // 隱藏中的層量不到高度，等顯示時重畫
-  let fs = Math.max(7, size * S.scale);
-  el.style.fontSize = `${fs}px`;
-  while (el.scrollHeight > el.clientHeight + 1 && fs > 6) { fs -= 0.5; el.style.fontSize = `${fs}px`; }
+  const put = (fs) => { el.style.fontSize = `${fs}px`; return el.scrollHeight <= el.clientHeight + 1; };
+  const full = Math.max(7, size * S.scale);
+  el.classList.remove("tight");
+  if (put(full)) return;
+  el.classList.add("tight");
+  if (put(full)) return;
+  let lo = Math.min(6, size * S.scale * .5), hi = full;  // 對半找最大放得下的字級
+  for (let k = 0; k < 5; k++) { const mid = (lo + hi) / 2; put(mid) ? lo = mid : hi = mid; }
+  put(lo);
 }
 
 /* ---------------- 自動標註 ---------------- */
@@ -2056,9 +2087,9 @@ $("#btnHighlight").onclick = async () => {
   if (!S.paper) return;
   const btn = $("#btnHighlight");
   const refresh = S.annotations.some((a) => a.kind.startsWith("auto:"))
-    && confirm("已經有自動標註了，要重新產生嗎？（取消 = 只顯示現有的）");
+    && confirm(T("已經有自動標註了，要重新產生嗎？（取消 = 只顯示現有的）"));
   btn.disabled = true;
-  btn.lastChild.textContent = "標註中…";
+  btn.lastChild.textContent = T("標註中…");
   const stop = pushLater((w) => btn.after(w));
   try {
     const auto = await api(`/api/papers/${S.paper.id}/auto-highlight${refresh ? "?refresh=true" : ""}`, { method: "POST" });
@@ -2068,11 +2099,11 @@ $("#btnHighlight").onclick = async () => {
     renderActivity();
     openPanel("notes");
   } catch (e) {
-    alert(`自動標註失敗：${e.message}`);
+    alert(T`自動標註失敗：${e.message}`);
   }
   stop();
   btn.disabled = false;
-  btn.lastChild.textContent = "自動畫重點";
+  btn.lastChild.textContent = T("自動畫重點");
 };
 
 /* ---------------- 活動面板 ---------------- */
@@ -2113,8 +2144,8 @@ function flashItem(id) {
 function renderInfo() {
   const p = S.paper;
   // 標題頂列已經有了；原文摘要論文第一頁就看得到，預設收著
-  const n = `<span class="fr">${p.num_pages} 頁　${p.references} 筆文獻</span>`;
-  $("#paperInfo").innerHTML = p.abstract ? `<details><summary class="small">原文摘要${n}</summary><p lang="en">${escapeHTML(p.abstract)}</p></details>`
+  const n = `<span class="fr">${T`${p.num_pages} 頁　${p.references} 筆文獻`}</span>`;
+  $("#paperInfo").innerHTML = p.abstract ? `<details><summary class="small">${T("原文摘要")}${n}</summary><p lang="en">${escapeHTML(p.abstract)}</p></details>`
     : `<div class="small muted">${n}</div>`;
 }
 
@@ -2122,7 +2153,7 @@ function renderActivity() { renderNotes(); drawRail(); }
 
 // 標註分頁的篩選器
 $("#colorFilter").innerHTML = [...COLORS, "custom"].map((c) =>
-  `<button class="sw ${c} on" data-color="${c}" title="${c === "custom" ? "自訂色" : c}"></button>`).join("");
+  `<button class="sw ${c} on" data-color="${c}" title="${c === "custom" ? T("自訂色") : c}"></button>`).join("");
 $("#autoFilter").innerHTML = Object.entries(AUTO).map(([k, v]) =>
   `<label class="mtag ${k.slice(5)}"><input type="checkbox" data-auto="${k}" checked>${v}</label>`).join("");
 $("#colorFilter").onclick = (e) => {
@@ -2148,7 +2179,7 @@ $("#showLabels").onchange = (e) => { S.filter.labels = e.target.checked; refresh
 $("#noteSearch").oninput = (e) => { S.filter.q = e.target.value.trim().toLowerCase(); refreshHighlights(); };
 function refreshHighlights() {
   const f = S.filter;
-  $("#noteFilter").textContent = f.q || f.colors.size <= COLORS.length || f.autoKinds.size < 3 ? "篩選中" : "篩選";  // 收起來也看得出有東西被濾掉
+  $("#noteFilter").textContent = f.q || f.colors.size <= COLORS.length || f.autoKinds.size < 3 ? T("篩選中") : T("篩選");  // 收起來也看得出有東西被濾掉
   S.pages.forEach((_, i) => drawHighlights(i)); renderNotes();
 }
 
@@ -2158,8 +2189,8 @@ function noteItem(a, inner) {
   li.className = a.kind === "user" ? colorKey(a.color) : a.kind.replace("auto:", "auto ");
   if (a.kind === "user" && isHex(a.color)) li.style.borderLeftColor = a.color;
   li.innerHTML = `<div class="meta"><span>p.${a.page + 1}</span><span>${fmtDate(a.created)}</span>
-      <button class="link small quote" data-k="quote" title="把這則引用到「筆記」分頁">引用</button>
-      <button class="link small del" data-k="del">刪除</button></div>${inner}`;
+      <button class="link small quote" data-k="quote" title="${T("把這則引用到「筆記」分頁")}">${T("引用")}</button>
+      <button class="link small del" data-k="del">${T("刪除")}</button></div>${inner}`;
   li.addEventListener("click", (e) => {
     if (e.target.dataset.k === "del") return deleteAnnotation(a);
     if (e.target.dataset.k === "quote") return quoteToNote(a.text, a.page, a);
@@ -2176,9 +2207,9 @@ function noteItem(a, inner) {
 function noteCard(a) {
   if (a.kind === "explain") {
     const turns = ((a.comment || "").match(/\n---\n/g) || []).length + 1;
-    const li = noteItem(a, `<span class="mtag exp">解釋</span><blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
-      <details><summary class="small">看解釋${turns > 1 ? `（${turns} 段對話）` : ""}</summary><div class="ans"></div></details>
-      <button class="link small resume" data-k="resume">${icon("chat")}繼續對話</button>`);
+    const li = noteItem(a, `<span class="mtag exp">${T("解釋")}</span><blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
+      <details><summary class="small">${T`看解釋${turns > 1 ? T`（${turns} 段對話）` : ""}`}</summary><div class="ans"></div></details>
+      <button class="link small resume" data-k="resume">${icon("chat")}${T("繼續對話")}</button>`);
     renderMD($(".ans", li), a.comment || "");
     $(".resume", li).addEventListener("click", (e) => {
       e.stopPropagation();  // 不要觸發整列的「跳到那一頁」
@@ -2192,7 +2223,7 @@ function noteCard(a) {
     ? `<blockquote>${escapeHTML(a.text.slice(0, 160))}</blockquote>
       <textarea rows="2"${RO() ? " readonly" : ""}>${escapeHTML(a.comment)}</textarea>`
     : `${tag}<div class="txt">${escapeHTML(a.text)}</div>
-      <textarea rows="1" placeholder="加備註"${RO() ? " readonly" : ""}>${escapeHTML(a.comment || "")}</textarea>`);
+      <textarea rows="1" placeholder="${T("加備註")}"${RO() ? " readonly" : ""}>${escapeHTML(a.comment || "")}</textarea>`);
   $("textarea", li).onchange = (e) => {
     a.comment = e.target.value;
     api(`/api/annotations/${a.id}`, { method: "PATCH", body: { comment: a.comment } });
@@ -2213,13 +2244,13 @@ function renderNotes() {
   const q = S.filter.q, box = $("#notesList"), all = S.annotations, was = $("li.open", box)?.dataset.id;
   const items = all.filter((a) => visibleOnPage(a) && (!q || `${a.text} ${a.comment}`.toLowerCase().includes(q))).sort((a, b) => noteAt(a) - noteAt(b));
   $("#noteCount").textContent = all.length || "";
-  box.innerHTML = items.length ? "" : all.length ? '<p class="muted small">沒有符合的標註。</p>'
-    : '<p class="muted small">在論文上選取文字，可以畫重點（H）、寫註解（C）或請 AI 解釋（E），都會依頁碼排在這裡。</p><p class="muted small">頂列的「自動畫重點」會先替你標出新穎處、方法與結果。</p>';
+  box.innerHTML = items.length ? "" : all.length ? `<p class="muted small">${T("沒有符合的標註。")}</p>`
+    : `<p class="muted small">${T("在論文上選取文字，可以畫重點（H）、寫註解（C）或請 AI 解釋（E），都會依頁碼排在這裡。")}</p><p class="muted small">${T("頂列的「自動畫重點」會先替你標出新穎處、方法與結果。")}</p>`;
   for (const a of items) {
     let g = box.lastElementChild;
     if (g?.dataset.page !== String(a.page)) {
       g = document.createElement("section"); g.dataset.page = a.page;
-      g.innerHTML = `<h3>第 ${a.page + 1} 頁</h3><ul class="notes"></ul>`;
+      g.innerHTML = `<h3>${T`第 ${a.page + 1} 頁`}</h3><ul class="notes"></ul>`;
       box.append(g);
     }
     const li = noteCard(a);
@@ -2245,7 +2276,7 @@ function renderRefs() {
   const ul = $("#refList"), q = $("#refSearch").value.trim().toLowerCase();
   const items = S.refs.filter((r) => !q || r.raw.toLowerCase().includes(q));
   $("#refCount").textContent = S.refs.length || "";
-  ul.innerHTML = items.length ? "" : '<li class="muted small empty">這份 PDF 沒有解析出參考文獻。</li>';
+  ul.innerHTML = items.length ? "" : `<li class="muted small empty">${T("這份 PDF 沒有解析出參考文獻。")}</li>`;
   for (const r of items) {
     const li = document.createElement("li");
     li.innerHTML = `<span class="rnum">${escapeHTML(r.num)}</span><span class="small">${escapeHTML(r.raw)}</span>`;
@@ -2331,12 +2362,12 @@ async function loadNote(pid) {
   $("#nbDraftBox").hidden = true;
   const cardNote = S.paper?.note;
   $("#nbCardNote").hidden = !cardNote;
-  $("#nbCardNote").textContent = cardNote ? `論文卡備註：${cardNote}` : "";
+  $("#nbCardNote").textContent = cardNote ? T`論文卡備註：${cardNote}` : "";
   let n;
   try {
     n = await api(`/api/papers/${pid}/note`);
   } catch (e) {
-    if (NB.pid === pid) nbStatus(`讀不到筆記：${e.message}`, "err");
+    if (NB.pid === pid) nbStatus(T`讀不到筆記：${e.message}`, "err");
     return;
   }
   if (NB.pid !== pid) return;
@@ -2344,12 +2375,12 @@ async function loadNote(pid) {
   nbSet(n.markdown);
   nbLock(false);
   if ($('#nbMode [aria-pressed="true"]')?.dataset.m === "preview") renderWiki($("#nbPreview"), n.markdown);
-  if (n.updated) nbStatus(`上次儲存 ${fmtDate(n.updated)}`);
+  if (n.updated) nbStatus(T`上次儲存 ${fmtDate(n.updated)}`);
   const local = store.get(nbKey(pid), null);
   if (local == null || local === n.markdown) return store.del(nbKey(pid));
-  nbMsg("這台電腦上有一份還沒存進伺服器的筆記內容（可能上次存檔失敗或分頁被關掉）。", [
-    ["還原那份", () => { nbSet(local); noteChanged(); }],
-    ["不用了", () => store.del(nbKey(pid))],
+  nbMsg(T("這台電腦上有一份還沒存進伺服器的筆記內容（可能上次存檔失敗或分頁被關掉）。"), [
+    [T("還原那份"), () => { nbSet(local); noteChanged(); }],
+    [T("不用了"), () => store.del(nbKey(pid))],
   ]);
 }
 
@@ -2360,7 +2391,7 @@ function noteChanged() {
   store.set(nbKey(NB.pid), nbGet());
   clearTimeout(NB.timer);
   NB.timer = setTimeout(saveNote, 1000);
-  if (!NB.conflict) nbStatus("尚未儲存…");
+  if (!NB.conflict) nbStatus(T("尚未儲存…"));
 }
 nbText.addEventListener("input", (e) => { if (!e.isComposing) noteChanged(); });
 nbText.addEventListener("compositionstart", () => { NB.composing = true; clearTimeout(NB.timer); });
@@ -2374,7 +2405,7 @@ async function saveNote() {
   if (!pid || NB.locked || md === NB.saved || NB.conflict) return;
   if (NB.busy) { NB.again = true; return; }  // 一次只送一個，不然第二個會拿舊的 updated 撞 409
   NB.busy = true;
-  nbStatus("儲存中…");
+  nbStatus(T("儲存中…"));
   try {
     const r = await reach(`/api/papers/${pid}/note`, { method: "PUT", headers: { "Content-Type": "application/json" },
                                                       body: JSON.stringify({ markdown: md, base_updated: NB.updated }) });
@@ -2385,14 +2416,14 @@ async function saveNote() {
     } else if (r.status === 409) {
       noteConflict(out);
     } else if (!r.ok) {
-      throw new Error(r.status === 422 ? "筆記太長（上限約一百萬字）" : out.detail || r.statusText);
+      throw new Error(r.status === 422 ? T("筆記太長（上限約一百萬字）") : said(out.detail) || r.statusText);
     } else {
       Object.assign(NB, { updated: out.updated, saved: md });
       if (nbGet() === md) store.del(nbKey(pid));
-      nbStatus(`已儲存 ${new Date(out.updated * 1000).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}`);
+      nbStatus(T`已儲存 ${new Date(out.updated * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}`);
     }
   } catch (e) {
-    if (NB.pid === pid) nbStatus(`沒存進去（${e.message}）。內容已留在這台電腦上，繼續編輯或離開欄位時會再試。`, "err");
+    if (NB.pid === pid) nbStatus(T`沒存進去（${e.message}）。內容已留在這台電腦上，繼續編輯或離開欄位時會再試。`, "err");
   } finally {
     NB.busy = false;
     if (NB.again) { NB.again = false; saveNote(); }
@@ -2402,16 +2433,16 @@ async function saveNote() {
 /** 409：伺服器上的版本比這裡新（另一個分頁或裝置改過）。不自動覆蓋任何一邊，讓使用者選。 */
 function noteConflict(server) {
   NB.conflict = server;
-  nbStatus("暫停自動儲存：有另一份比較新的版本", "warn");
-  nbMsg("另一個分頁（或裝置）改過這份筆記。你這邊的內容還在編輯框裡，沒有被蓋掉。", [
-    ["用我這份", () => { NB.updated = server.updated; NB.conflict = null; saveNote(); }],
-    ["改用另一份（我這份先複製）", async () => {
-      await navigator.clipboard.writeText(nbGet()).then(() => toast("<span>你原本那份已複製到剪貼簿</span>"),
-        () => toast('<span class="err">複製失敗；你原本那份仍備份在這台電腦上</span>'));
+  nbStatus(T("暫停自動儲存：有另一份比較新的版本"), "warn");
+  nbMsg(T("另一個分頁（或裝置）改過這份筆記。你這邊的內容還在編輯框裡，沒有被蓋掉。"), [
+    [T("用我這份"), () => { NB.updated = server.updated; NB.conflict = null; saveNote(); }],
+    [T("改用另一份（我這份先複製）"), async () => {
+      await navigator.clipboard.writeText(nbGet()).then(() => toast(`<span>${T("你原本那份已複製到剪貼簿")}</span>`),
+        () => toast(`<span class="err">${T("複製失敗；你原本那份仍備份在這台電腦上")}</span>`));
       Object.assign(NB, { updated: server.updated, saved: server.markdown, conflict: null });
       nbSet(server.markdown);
       if ($('#nbMode [aria-pressed="true"]')?.dataset.m === "preview") renderWiki($("#nbPreview"), server.markdown);
-      nbStatus(`已載入較新的版本 ${fmtDate(server.updated)}`);
+      nbStatus(T`已載入較新的版本 ${fmtDate(server.updated)}`);
     }],
   ]);
 }
@@ -2421,7 +2452,7 @@ function setNbMode(m) {
   $("#nbSheet").hidden = $("#nbFmt").hidden = $("#nbMoreFmt").hidden = m === "preview";
   $("#nbPreview").hidden = m !== "preview";
   if (m === "preview") {
-    renderWiki($("#nbPreview"), nbGet() || "*（還沒寫任何東西）*");
+    renderWiki($("#nbPreview"), nbGet() || T("*（還沒寫任何東西）*"));
     saveNote();
   }
 }
@@ -2432,12 +2463,12 @@ $("#nbPreview").onclick = $("#nbEditor").onclick = (e) => {
   if (e.target.closest("a.wref")) return e.preventDefault();  // [[slug]] 是 Wiki 頁，閱讀頁裡沒有對應，只顯示
   const c = e.target.closest(".wcite");
   if (c) openAt(c.dataset.pid, +c.dataset.page, c.dataset.aid)
-    .catch((err) => toast(`<span class="err">開不了這篇論文：${escapeHTML(err.message)}（可能已經被刪除）</span>`));
+    .catch((err) => toast(`<span class="err">${T`開不了這篇論文：${escapeHTML(err.message)}（可能已經被刪除）`}</span>`));
 };
 
 /** 在游標處插入一段 Markdown（前後補空行），切到編輯並觸發自動儲存。 */
 function insertIntoNote(md) {
-  if (NB.locked) return toast("<span>筆記還在載入，稍等一下再試</span>");
+  if (NB.locked) return toast(`<span>${T("筆記還在載入，稍等一下再試")}</span>`);
   openPanel("notebook");
   setNbMode("edit");
   const [s, e] = nbSel(), pre = nbGet().slice(0, s);
@@ -2462,7 +2493,7 @@ $("#nbDraft").onclick = async () => {
   $("#nbInsert").disabled = true;
   btn.disabled = true;
   out.innerHTML = "";
-  NB.draft = await streamInto(out, `/api/papers/${pid}/note/draft`, null, { wait: 32, draw: renderWiki, label: "擬稿中…", again: () => btn.click() });
+  NB.draft = await streamInto(out, `/api/papers/${pid}/note/draft`, null, { wait: 32, draw: renderWiki, label: T("擬稿中…"), again: () => btn.click() });
   if (S.paper?.id === pid) $("#nbInsert").disabled = !NB.draft;
   btn.disabled = false;
 };
@@ -2519,12 +2550,12 @@ function nbHeadings(md) {
 }
 function nbStats() {
   const md = nbGet();
-  $("#nbCount").textContent = `${nbWords(md).toLocaleString()} 字`;
+  $("#nbCount").textContent = T`${nbWords(md).toLocaleString()} 字`;
   $("#nbSeed").hidden = !!md.trim() || !S.annotations.length || RO();
   if (!mainEl.classList.contains("nbwide")) return;
   const hs = nbHeadings(md);
   $("#nbOutline").innerHTML = hs.length
-    ? `<ul aria-label="筆記大綱">${hs.map((h) => `<li><button class="lv${Math.min(h.level, 3)}" data-pos="${h.pos}">${escapeHTML(h.text)}</button></li>`).join("")}</ul>`
+    ? `<ul aria-label="${T("筆記大綱")}">${hs.map((h) => `<li><button class="lv${Math.min(h.level, 3)}" data-pos="${h.pos}">${escapeHTML(h.text)}</button></li>`).join("")}</ul>`
     : "";  // 沒有標題就不顯示（點線大綱只在有標題時出現）
 }
 const nbStatsLater = () => { clearTimeout(NB.statTimer); NB.statTimer = setTimeout(nbStats, 250); };
@@ -2546,7 +2577,7 @@ async function nbHead() {
   nbBib[p.id] ??= await api(`/api/papers/${p.id}/cite`).then((r) => r.bib || {}, () => ({}));
   if (S.paper?.id !== p.id) return;
   const b = nbBib[p.id], fam = (b.authors || []).map((a) => a.family || a.given).filter(Boolean);
-  $("#nbMeta").textContent = [fam.slice(0, 3).join("、") + (fam.length > 3 ? " 等" : ""), b.year].filter(Boolean).join("，");
+  $("#nbMeta").textContent = [fam.slice(0, 3).join(T("、")) + (fam.length > 3 ? T(" 等") : ""), b.year].filter(Boolean).join(T("，"));
 }
 
 /** 展開書寫：筆記拿走大半個畫面，PDF 留在左邊。選擇記在這個瀏覽器；只在「筆記」分頁開著時生效。 */
@@ -2554,8 +2585,8 @@ function nbWideApply() {
   const on = store.get("lantern.nbWide", "") === "1" && $("#tab-notebook").classList.contains("on");
   if (on && mainEl.classList.contains("floatpanel")) setPanelFloat(false);  // 浮動小視窗放不下大張紙，先停靠
   mainEl.classList.toggle("nbwide", on);
-  const btn = $("#nbWide"), label = on ? "收回側欄" : "展開書寫";
-  btn.title = `${label}（Esc ${on ? "也可以" : "收回"}）`;
+  const btn = $("#nbWide"), label = on ? T("收回側欄") : T("展開書寫");
+  btn.title = T`${label}（Esc ${on ? T("也可以") : T("收回")}）`;
   btn.setAttribute("aria-label", label);
   btn.setAttribute("aria-pressed", on);
   $("use", btn).setAttribute("href", on ? "#i-collapse" : "#i-expand");
@@ -2590,7 +2621,7 @@ function nbLine(p) {
 function nbLink() {
   const doc = nbGet(), [f, t] = nbSel(), txt = doc.slice(f, t);
   if (/^https?:\/\/\S+$/.test(txt)) return nbReplace(f, t, `[](${txt})`, f + 1);  // 選的是網址：游標放進 [] 填字
-  const s = `[${txt || "連結文字"}](https://)`;
+  const s = `[${txt || T("連結文字")}](https://)`;
   if (txt) nbReplace(f, t, s, f + s.length - 9, f + s.length - 1);  // 選起 https://，直接貼網址
   else nbReplace(f, t, s, f + 1, f + 5);
 }
@@ -2606,7 +2637,7 @@ function nbCitePick() {
   const list = S.annotations.filter((a) => a.text?.trim()).sort((x, y) => x.page - y.page);
   box.innerHTML = list.length
     ? `<ul>${list.map((a) => `<li><button data-id="${escapeHTML(a.id)}"><span class="small muted">p.${a.page + 1}</span><span>${escapeHTML(a.text.replace(/\s+/g, " ").slice(0, 90))}</span></button></li>`).join("")}</ul>`
-    : '<p class="small muted">這篇還沒有標註。在 PDF 選字後按「引用」（Q）也能直接放進筆記。</p>';
+    : `<p class="small muted">${T("這篇還沒有標註。在 PDF 選字後按「引用」（Q）也能直接放進筆記。")}</p>`;
   box.hidden = false;
   $("button", box)?.focus();
 }
@@ -2620,16 +2651,16 @@ document.addEventListener("mousedown", (e) => { if (!e.target.closest("#nbCitePi
 
 // [名稱, 動作, 快捷鍵]；工具列的 title、斜線選單、Ctrl/⌘ 快捷鍵都從這裡來
 const NB_CMDS = {
-  h1: ["標題一", () => nbLine("# ")], h2: ["標題二", () => nbLine("## ")], h3: ["標題三", () => nbLine("### ")],
-  bold: ["粗體", () => nbWrap("**"), "B"], italic: ["斜體", () => nbWrap("*"), "I"], code: ["程式碼", () => nbWrap("`")],
-  link: ["連結", nbLink, "K"], ul: ["項目清單", () => nbLine("- ")], ol: ["編號清單", () => nbLine("1. ")],
-  quote: ["引用區塊", () => nbLine("> ")], math: ["行內公式", () => nbWrap("$")], mathblock: ["公式區塊", nbMathBlock],
-  cite: ["插入標註引用", nbCitePick],
+  h1: [T("標題一"), () => nbLine("# ")], h2: [T("標題二"), () => nbLine("## ")], h3: [T("標題三"), () => nbLine("### ")],
+  bold: [T("粗體"), () => nbWrap("**"), "B"], italic: [T("斜體"), () => nbWrap("*"), "I"], code: [T("程式碼"), () => nbWrap("`")],
+  link: [T("連結"), nbLink, "K"], ul: [T("項目清單"), () => nbLine("- ")], ol: [T("編號清單"), () => nbLine("1. ")],
+  quote: [T("引用區塊"), () => nbLine("> ")], math: [T("行內公式"), () => nbWrap("$")], mathblock: [T("公式區塊"), nbMathBlock],
+  cite: [T("插入標註引用"), nbCitePick],
 };
 const NB_KEYS = { b: "bold", i: "italic", k: "link" };
 for (const b of $$("#nbTools [data-cmd]")) {
   const [name, , key] = NB_CMDS[b.dataset.cmd];
-  b.title = key ? `${name}（${MOD}${key}）` : name;
+  b.title = key ? T`${name}（${MOD}${key}）` : name;
   b.setAttribute("aria-label", name);
 }
 // 「標題」「更多」兩個選單：選了、點到外面或按 Esc 就收起來
@@ -2731,7 +2762,7 @@ async function makeCmKit() {
     const line = ctx.state.doc.lineAt(ctx.pos);
     if (!/^\/[a-z0-9]*$/i.test(ctx.state.sliceDoc(line.from, ctx.pos))) return null;
     return { from: line.from, validFor: /^\/[a-z0-9]*$/i, options: Object.entries(NB_CMDS).map(([k, [name, run, key]]) => ({
-      label: `/${k}`, detail: key ? `${name}（${MOD}${key}）` : name,
+      label: `/${k}`, detail: key ? T`${name}（${MOD}${key}）` : name,
       apply: (view, _c, from, to) => { view.dispatch({ changes: { from, to } }); run(); } })) };
   };
   const base = (label, hint) => [cm6.history(), EV.lineWrapping, cm6.placeholder(hint),
@@ -2771,7 +2802,7 @@ async function nbMountCM() {
   if (had) cm.focus();
   nbStats();
 }
-nbMountCM().catch((e) => { console.warn("筆記編輯器載入失敗，改用純文字", e); $("#nbPlain").hidden = false; });
+nbMountCM().catch((e) => { console.warn(T("筆記編輯器載入失敗，改用純文字"), e); $("#nbPlain").hidden = false; });
 
 if (["notes", "notebook", "refs"].includes(store.get("lantern.tab", ""))) selectTab(store.get("lantern.tab", ""));
 
@@ -2784,17 +2815,22 @@ function showGist(open) {
   box.classList.toggle("has", has); box.classList.toggle("open", open); box.classList.toggle("nolead", !$(".lead", out));
   $("#btnSummary").hidden = $("#gistNone").hidden = has;
   $("#gistMore").hidden = !has; $("#btnSummaryRe").hidden = !has || !open;
-  $("#gistMore").textContent = open ? "收起" : "看完整摘要";
+  $("#gistMore").textContent = open ? T("收起") : T("看完整摘要");
   $("#gistMore").setAttribute("aria-expanded", open);
 }
 $("#gistMore").onclick = () => { showGist(!$("#gist").classList.contains("open")); $("#tab-read .feed").scrollTop = 0; };
+function drawSummary() {
+  $("#summaryOut").innerHTML = "";
+  if (S.paper.summary) renderMD($("#summaryOut"), S.paper.summary);
+  showGist(false);
+}
 async function runSummary(refresh) {
   const btn = $(refresh ? "#btnSummaryRe" : "#btnSummary"), label = btn.textContent;
   if (!S.paper || btn.disabled) return;
   btn.disabled = true;
-  btn.textContent = "產生中…";
+  btn.textContent = T("產生中…");
   $("#gist").classList.add("has", "open");
-  const ok = await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, { method: "GET", wait: 32, label: "產生中…", again: () => runSummary(refresh) });
+  const ok = await streamInto($("#summaryOut"), `/api/papers/${S.paper.id}/summary${refresh ? "?refresh=true" : ""}`, null, { method: "GET", wait: 32, label: T("產生中…"), again: () => runSummary(refresh) });
   btn.disabled = false;
   btn.textContent = label;
   showGist(true);
@@ -2806,7 +2842,7 @@ $("#btnSummaryRe").onclick = () => runSummary(true);
 /* 延伸分頁的 Wiki：這篇的論文頁（slug = paper-<id>）置頂，下面是其他提到這篇的頁面 */
 async function loadPaperWiki(pid) {
   const box = $("#paperWiki");
-  box.innerHTML = '<p class="muted small">讀取中…</p>';
+  box.innerHTML = `<p class="muted small">${T("讀取中…")}</p>`;
   const links = await api(`/api/papers/${pid}/wiki`).catch(() => []);
   if (S.paper?.id !== pid) return;
   $("#wikiCount").textContent = links.length || "";
@@ -2814,9 +2850,9 @@ async function loadPaperWiki(pid) {
     ${escapeHTML(l.title)}<span class="small muted">${escapeHTML(l.workspace_name)}</span></button></li>`;
   const own = links.filter((l) => l.slug === `paper-${pid}`), rest = links.filter((l) => l.slug !== `paper-${pid}`);
   box.innerHTML = !links.length
-    ? '<p class="muted">這篇還沒整理進任何研究主題的 Wiki。到研究主題的 Wiki 分頁按「更新 Wiki」，它的論文頁就會出現在這裡。</p>'
-    : `${own.length ? `<section class="psec"><h3>這篇的論文頁</h3><ul class="wblist">${own.map(item).join("")}</ul></section>` : ""}
-      ${rest.length ? `<section class="psec"><h3>提到這篇的頁面</h3><ul class="wblist">${rest.map(item).join("")}</ul></section>` : ""}`;
+    ? `<p class="muted">${T("這篇還沒整理進任何研究主題的 Wiki。到研究主題的 Wiki 分頁按「更新 Wiki」，它的論文頁就會出現在這裡。")}</p>`
+    : `${own.length ? `<section class="psec"><h3>${T("這篇的論文頁")}</h3><ul class="wblist">${own.map(item).join("")}</ul></section>` : ""}
+      ${rest.length ? `<section class="psec"><h3>${T("提到這篇的頁面")}</h3><ul class="wblist">${rest.map(item).join("")}</ul></section>` : ""}`;
 }
 $("#paperWiki").onclick = async (e) => {
   const b = e.target.closest("button[data-ws]");
@@ -2830,23 +2866,23 @@ $("#paperWiki").onclick = async (e) => {
 /* ---------------- 相關論文推薦 ---------------- */
 async function loadRelated(url) {
   const ul = $("#relatedList");
-  ul.innerHTML = '<li class="muted small">查詢中…</li>';
+  ul.innerHTML = `<li class="muted small">${T("查詢中…")}</li>`;
   let recs;
   try { recs = await api(url); }
   catch (e) { ul.innerHTML = `<li class="err small">${escapeHTML(e.message)}</li>`; return; }
-  ul.innerHTML = recs.length ? "" : '<li class="muted small">沒有推薦結果</li>';
+  ul.innerHTML = recs.length ? "" : `<li class="muted small">${T("沒有推薦結果")}</li>`;
   for (const r of recs) {
     const ax = r.externalIds?.ArXiv;
     const li = document.createElement("li");
     const abs = r.abstract || "";
     li.innerHTML = `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener">${escapeHTML(r.title)}</a>
-      <div class="small muted">${escapeHTML((r.authors || []).slice(0, 3).map((a) => a.name).join(", "))}${(r.authors || []).length > 3 ? " 等" : ""}
-        　${r.year ?? ""}${r.venue ? "　" + escapeHTML(r.venue) : ""}　被引用 ${r.citationCount ?? "?"} 次</div>
-      ${abs ? `<details class="small"><summary>摘要</summary>${escapeHTML(abs)}</details>` : ""}
-      <div class="acts">${r.in_library ? '<span class="small muted">✓ 已在論文庫</span>'
-        : ax ? `<button class="link small" data-ax="${escapeHTML(ax)}">匯入 arXiv:${escapeHTML(ax)}</button>` : ""}</div>`;
+      <div class="small muted">${escapeHTML((r.authors || []).slice(0, 3).map((a) => a.name).join(", "))}${(r.authors || []).length > 3 ? T(" 等") : ""}
+        　${r.year ?? ""}${r.venue ? "　" + escapeHTML(r.venue) : ""}　${T`被引用 ${r.citationCount ?? "?"} 次`}</div>
+      ${abs ? `<details class="small"><summary>${T("摘要#abstract")}</summary>${escapeHTML(abs)}</details>` : ""}
+      <div class="acts">${r.in_library ? `<span class="small muted">${T("✓ 已在論文庫")}</span>`
+        : ax ? `<button class="link small" data-ax="${escapeHTML(ax)}">${T`匯入 arXiv:${escapeHTML(ax)}`}</button>` : ""}</div>`;
     const btn = $("[data-ax]", li);
-    if (btn) btn.onclick = () => { btn.disabled = true; btn.textContent = "匯入中…";
+    if (btn) btn.onclick = () => { btn.disabled = true; btn.textContent = T("匯入中…");
       ingest(api("/api/papers/arxiv", { method: "POST", body: { url: ax } })); };
     ul.appendChild(li);
   }
@@ -2859,7 +2895,8 @@ let sourceSeq = 0, sourceMarks = [];
 async function showSource(a) {
   const page = +a.dataset.page - 1, pid = S.paper?.id, seq = ++sourceSeq, box = a.closest("li, p, td") || a.parentElement;
   const r = document.createRange(); r.setStart(box, 0); r.setEndBefore(a);
-  const text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？\n]/).filter((t) => t.trim()).pop()?.trim();
+  // 引用前面的那一句。句點後面接大寫或沒有大小寫的文字才算一句結束（Fig. 3、e.g. 不是）
+  const text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？।॥؟۔\n]|[.!?]\s+(?=[\p{Lu}\p{Lo}])/u).filter((t) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(t)).pop()?.trim();
   if (!pid || !text) return;
   const { rects } = await api(`/api/papers/${pid}/locate`, { method: "POST", body: { page, text: text.slice(-1500) } }).catch(() => ({ rects: [] }));
   const host = $(`.page[data-page="${page}"]`);
@@ -2877,7 +2914,7 @@ async function showSource(a) {
 
 /* ---------------- 問這篇論文（「讀懂」分頁底部的聊天） ---------------- */
 async function loadChat() {
-  if (!S.paper) { $("#chatOut").innerHTML = '<p class="muted">先開啟一篇論文。</p>'; return; }
+  if (!S.paper) { $("#chatOut").innerHTML = `<p class="muted">${T("先開啟一篇論文。")}</p>`; return; }
   const out = $("#chatOut"), pid = S.paper.id;
   out.innerHTML = "";
   const msgs = await api(`/api/papers/${pid}/chat`).catch(() => []);
@@ -2885,13 +2922,14 @@ async function loadChat() {
   for (const m of msgs) addReceipt(addMsg(m.role, m.content, false), m);
   $("#tab-read").classList.toggle("quiet", !msgs.length);  // 還沒有對話：小標與「清除對話」不出現
   if (!msgs.length) {
-    out.innerHTML = '<div class="suggest"><p class="muted small">可以這樣問：</p></div>';
+    out.innerHTML = `<div class="suggest"><p class="muted small">${T("可以這樣問：")}</p></div>`;
     const qs = await api(`/api/papers/${pid}/suggestions`).catch(() => []);
-    const list = qs.length ? qs : ["這篇的主要貢獻是什麼？", "方法的核心步驟有哪些？", "實驗結果說明了什麼？"];
+    const list = qs.length ? qs : [T("這篇的主要貢獻是什麼？"), T("方法的核心步驟有哪些？"), T("實驗結果說明了什麼？")];
     if (S.paper?.id !== pid) return;
     for (const q of list) {
       const b = document.createElement("button");
       b.className = "chip";
+      speak(b, q);
       b.textContent = q;
       b.onclick = () => sendChat(q);
       $(".suggest", out)?.appendChild(b);
@@ -2903,7 +2941,7 @@ async function loadChat() {
 function addMsg(role, text, scroll = true) {
   const d = document.createElement("div");
   d.className = `msg ${role}`;
-  if (role === "user") d.textContent = text; else { renderMD(d, text); if (text) addCopy(d, text); }
+  if (role === "user") { d.textContent = text; d.dir = "auto"; } else { renderMD(d, text); if (text) addCopy(d, text); }
   $("#chatOut").appendChild(d);
   if (scroll) d.scrollIntoView({ block: "end" });
   return d;
@@ -2915,19 +2953,20 @@ function addReceipt(d, m) {
   for (const x of m.doubt) {
     const a = prefs[x.i]; if (!a) continue;
     a.classList.add("doubt");
-    a.title = `待查：第 ${a.textContent.slice(2)} 頁的文字裡找不到 ${x.nums.join("、")}${x.on.length ? `，第 ${x.on.join("、")} 頁有` : "，整篇的文字都沒有，可能來自圖表"}`;
+    a.dataset.tag = T("待查");
+    a.title = T`待查：第 ${a.textContent.slice(2)} 頁的文字裡找不到 ${x.nums.join(T("、"))}${x.on.length ? T`，第 ${x.on.join(T("、"))} 頁有` : T("，整篇的文字都沒有，可能來自圖表")}`;
   }
   if (!whole && !parts.length) return;  // 舊的對話沒有記錄
   const p = document.createElement("details"); p.className = "mread";
-  p.innerHTML = whole ? `<summary>讀了整篇，${pages} 頁</summary>`
-    : `<summary>讀了 ${parts.length} 處，全文 ${pages} 頁</summary><ul>${parts.map((t) => `<li>${escapeHTML(t)}</li>`).join("")}</ul>`;
+  p.innerHTML = whole ? `<summary>${T`讀了整篇，${pages} 頁`}</summary>`
+    : `<summary>${T`讀了 ${parts.length} 處，全文 ${pages} 頁`}</summary><ul>${parts.map((t) => `<li>${escapeHTML(said(t))}</li>`).join("")}</ul>`;
   if (whole) p.classList.add("flat");
   d.appendChild(p);
 }
 function addCopy(d, text) {
   const b = document.createElement("button");
   b.className = "icon mcopy";
-  b.title = "複製";
+  b.title = T("複製");
   b.innerHTML = icon("copy");
   b.onclick = () => navigator.clipboard.writeText(text);
   d.appendChild(b);
@@ -2959,12 +2998,12 @@ $("#chatClear").onclick = async (e) => {
   if (!S.paper) return;
   if (!b.dataset.armed) {
     b.dataset.armed = "1";
-    b.textContent = "再按一次清除";
-    setTimeout(() => { delete b.dataset.armed; b.textContent = "清除對話"; }, 3000);
+    b.textContent = T("再按一次清除");
+    setTimeout(() => { delete b.dataset.armed; b.textContent = T("清除對話"); }, 3000);
     return;
   }
   await api(`/api/papers/${S.paper.id}/chat`, { method: "DELETE" });
-  delete b.dataset.armed; b.textContent = "清除對話";
+  delete b.dataset.armed; b.textContent = T("清除對話");
   loadChat();
 };
 
@@ -2975,16 +3014,16 @@ let workspaces = [], curWs = null;  // curWs = 目前的 workspace；null = 全�
 
 /* 登入頁的短句：每 10 秒淡入換一句；第三欄是只在這幾點出現（當地時間，可跨午夜） */
 const SAYINGS = [
-  ["燈亮著，就還能再讀一頁。"], ["夜很長，論文也是；燈先替你點好了。"], ["把一頁讀懂，比翻過十頁有用。"], ["字太小的地方，燈會幫你照近一點。"],
-  ["石頭又滾下來了，那就再推一次。"], ["今天也推到山頂一次就好。"], ["讀不完的論文，就是那顆石頭；但山頂的風景是真的。"],
-  ["Related work 不會自己寫，但我們可以先讀。"], ["先讀摘要，不丟臉。"], ["你下載的論文，總有一天會讀到。"], ["Reviewer 2 不在這裡，放心讀。"],
-  ["鍥而不舍，金石可鏤。", "《荀子》"], ["業精於勤，荒於嬉。", "韓愈"], ["學而不思則罔，思而不學則殆。", "《論語》"],
-  ["讀累了就休息，論文不會跑掉。"], ["卡住的地方先標起來，明天再看會比較清楚。"], ["今天讀得少也沒關係，有讀就好。"],
-  ["慢慢來，理解比速度重要。"], ["你不是一個人在讀，燈陪著你。"],
-  ["喝口水吧，論文不會因為你脫水而變短。"], ["眼睛說它想看看遠方，不是下一篇 PDF。"], ["椅子也累了，起來走兩步再回來。"],
-  ["咖啡是燃料，不是正餐。"], ["讀不懂不一定是你的問題，有些作者自己也沒想清楚。"], ["第三杯咖啡了？燈都替你擔心。"],
-  ["已經很晚了，這一頁讀完就去睡吧；Reviewer 2 也睡了。", "", [23, 5]],
-  ["早安，先從一篇摘要開始吧；咖啡可以邊讀邊喝。", "", [5, 10]],
+  [T("燈亮著，就還能再讀一頁。")], [T("夜很長，論文也是；燈先替你點好了。")], [T("把一頁讀懂，比翻過十頁有用。")], [T("字太小的地方，燈會幫你照近一點。")],
+  [T("石頭又滾下來了，那就再推一次。")], [T("今天也推到山頂一次就好。")], [T("讀不完的論文，就是那顆石頭；但山頂的風景是真的。")],
+  [T("Related work 不會自己寫，但我們可以先讀。")], [T("先讀摘要，不丟臉。")], [T("你下載的論文，總有一天會讀到。")], [T("Reviewer 2 不在這裡，放心讀。")],
+  [T("鍥而不舍，金石可鏤。"), T("《荀子》")], [T("業精於勤，荒於嬉。"), T("韓愈")], [T("學而不思則罔，思而不學則殆。"), T("《論語》")],
+  [T("讀累了就休息，論文不會跑掉。")], [T("卡住的地方先標起來，明天再看會比較清楚。")], [T("今天讀得少也沒關係，有讀就好。")],
+  [T("慢慢來，理解比速度重要。")], [T("你不是一個人在讀，燈陪著你。")],
+  [T("喝口水吧，論文不會因為你脫水而變短。")], [T("眼睛說它想看看遠方，不是下一篇 PDF。")], [T("椅子也累了，起來走兩步再回來。")],
+  [T("咖啡是燃料，不是正餐。")], [T("讀不懂不一定是你的問題，有些作者自己也沒想清楚。")], [T("第三杯咖啡了？燈都替你擔心。")],
+  [T("已經很晚了，這一頁讀完就去睡吧；Reviewer 2 也睡了。"), "", [23, 5]],
+  [T("早安，先從一篇摘要開始吧；咖啡可以邊讀邊喝。"), "", [5, 10]],
 ];
 let sayTimer = 0, sayLast = "";
 function nextSaying() {
@@ -3019,29 +3058,29 @@ async function showLogin(expired = false) {
   }
   if (cfg.mode === "oidc") {  // OIDC：整頁導去登入，回來時後端已建好 session
     const failed = new URLSearchParams(location.search).has("login_error");
-    note.textContent = failed ? "登入沒有完成：請再試一次；若一直失敗，請聯絡管理員確認帳號。"
-      : expired ? "登入已失效，請重新登入。" : "";
-    g.innerHTML = `<a class="sso" href="/api/auth/login">${LAMP}${escapeHTML(cfg.oidc_label || "以 SSO 登入")}</a>`;
+    note.textContent = failed ? T("登入沒有完成：請再試一次；若一直失敗，請聯絡管理員確認帳號。")
+      : expired ? T("登入已失效，請重新登入。") : "";
+    g.innerHTML = `<a class="sso" href="/api/auth/login">${LAMP}${escapeHTML(said(cfg.oidc_label) || T("以 SSO 登入"))}</a>`;
     return;
   }
   if (cfg.mode === "password") {
     let reg = false;
     const drawForm = () => {
       const setup = !!cfg.needs_setup;
-      note.textContent = expired ? "登入已失效，請重新登入。" : "";
-      const title = setup ? "初始化系統管理員" : reg ? "建立帳號" : "登入 Lantern";
+      note.textContent = expired ? T("登入已失效，請重新登入。") : "";
+      const title = setup ? T("初始化系統管理員") : reg ? T("建立帳號") : T("登入 Lantern");
       g.innerHTML = `<div class="mui"><form class="card lform" id="authForm">
         <header class="card-header"><h3 class="card-title">${title}</h3></header>
         <div class="card-body">
-          <label class="field">帳號 ID${setup || reg ? "" : " 或 Email"}<input class="input" name="username" required autocomplete="username" placeholder="${setup ? "admin" : "alice 或 email"}"></label>
-          ${setup || reg ? `<label class="field">顯示名稱<input class="input" name="name" required placeholder="你的名稱"></label>
-            <label class="field">Email（選填）<input class="input" name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>` : ""}
-          <label class="field">密碼${setup || reg ? "（至少 8 碼）" : ""}<input class="input" name="password" type="password" required ${setup || reg ? 'minlength="8"' : ""} autocomplete="${setup || reg ? "new-password" : "current-password"}"></label>
+          <label class="field">${T`帳號 ID${setup || reg ? "" : T(" 或 Email")}`}<input class="input" name="username" required autocomplete="username" placeholder="${setup ? "admin" : T("alice 或 email")}"></label>
+          ${setup || reg ? `<label class="field">${T("顯示名稱")}<input class="input" name="name" required placeholder="${T("你的名稱")}"></label>
+            <label class="field">${T("Email（選填）")}<input class="input" name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>` : ""}
+          <label class="field">${T`密碼${setup || reg ? T("（至少 8 碼）") : ""}`}<input class="input" name="password" type="password" required ${setup || reg ? 'minlength="8"' : ""} autocomplete="${setup || reg ? "new-password" : "current-password"}"></label>
           <p class="err small" id="authErr" hidden></p>
         </div>
         <footer class="card-footer">
-          <button type="submit" class="btn btn-primary">${setup ? "建立並登入" : reg ? "註冊並登入" : "登入"}</button>
-          ${!setup && cfg.allow_signup ? `<button type="button" class="btn btn-quiet btn-sm" id="authToggle">${reg ? "已有帳號？返回登入" : "註冊新帳號"}</button>` : ""}
+          <button type="submit" class="btn btn-primary">${setup ? T("建立並登入") : reg ? T("註冊並登入") : T("登入")}</button>
+          ${!setup && cfg.allow_signup ? `<button type="button" class="btn btn-quiet btn-sm" id="authToggle">${reg ? T("已有帳號？返回登入") : T("註冊新帳號")}</button>` : ""}
         </footer>
       </form></div>`;
       if ($("#authToggle")) $("#authToggle").onclick = () => { reg = !reg; drawForm(); };
@@ -3063,16 +3102,16 @@ async function showLogin(expired = false) {
     drawForm();
     return;
   }
-  note.textContent = expired ? "登入已失效，點一下自己的名片重新進入。"
-    : "測試登入：免密碼，點一下名片就進入自己的論文庫。";
+  note.textContent = expired ? T("登入已失效，點一下自己的名片重新進入。")
+    : T("測試登入：免密碼，點一下名片就進入自己的論文庫。");
   try {
     const users = await api("/api/auth/users");
     g.innerHTML = users.length
       ? '<div class="cards users">' + users.map((u) => `<button class="card" data-id="${escapeHTML(u.id)}"><span class="uinit">${escapeHTML([...u.name][0])}</span>
           <span class="cname">${escapeHTML(u.name)}</span></button>`).join("") + "</div>"
-      : '<p class="cards-empty">沒有可登入的測試使用者（請在 .env 設定 TEST_USERS）。</p>';
+      : `<p class="cards-empty">${T("沒有可登入的測試使用者（請在 .env 設定 TEST_USERS）。")}</p>`;
   } catch (e) {
-    g.innerHTML = `<p class="cards-empty err">讀不到使用者清單：${escapeHTML(e.message)}</p>`;
+    g.innerHTML = `<p class="cards-empty err">${T`讀不到使用者清單：${escapeHTML(e.message)}`}</p>`;
   }
   $$("#userGrid .card").forEach((b) => (b.onclick = async () =>
     enter(await api("/api/auth/login", { method: "POST", body: { user_id: b.dataset.id } }))));
@@ -3090,9 +3129,51 @@ function syncLlmHints() {
   $("#setLlmBox").hidden = localMode;
   $("#setLlmLocal").hidden = !localMode;
 }
+/* ---------------- 語言（docs/languages.md）：介面存在這台瀏覽器；回答和翻譯的語言存在伺服器 ---------------- */
+const langName = (n) => n.replace(/\s*[（(].*/, "");  // 繁體中文（台灣用語）→ 繁體中文
+/** 現在這種語言的代碼；清單外的（以前自己打的）回空字串。 */
+const langCode = () => Object.keys(meLlm?.langs || {}).find((c) => meLlm.langs[c] === meLlm.target_lang) || "";
+function fillLangs() {
+  if (!meLlm) return;
+  const now = meLlm.target_lang, opt = (n, c = "") => `<option value="${escapeHTML(n)}" lang="${c}">${escapeHTML(langName(n))}</option>`;
+  const all = Object.entries(meLlm.langs).map(([c, n]) => opt(n, c)).join("") + (langCode() ? "" : opt(now));
+  $("#trLang").innerHTML = all;
+  $("#trLang").value = now;
+  $("#trLang").lang = langCode();
+  $("#setLang").innerHTML = `<option value="">${meLlm.lang_picked ? T("自動") : T`自動：${langName(now)}`}</option>${all}`;
+  $("#setLang").value = meLlm.lang_picked ? now : "";
+}
+async function pickLang(name) {
+  const want = S.trWant, was = meLlm.target_lang;
+  S.trWant = "";
+  try { meLlm = await api("/api/me/llm", { method: "PUT", body: { target_lang: name } }); }
+  catch (e) { toast(`<span class="err">${T`沒有存成：${escapeHTML(e.message)}`}</span>`); }
+  fillLangs();
+  if (!S.paper || document.body.dataset.view !== "reader" || meLlm.target_lang === was) return;
+  const pid = S.paper.id;
+  S.trCtl?.abort();
+  S.tr = {}; S.amap = {}; S.trQueue = [];
+  $$("#pages .trLayer").forEach((l) => { l.innerHTML = ""; });
+  if (want) setTrMode(want);
+  else if (S.trMode !== "off") { queueTranslation(S.current, true); S.pages.forEach((pg, i) => pg.rendered && queueTranslation(i)); }
+  else toast(`<span>${T`換成${escapeHTML(langName(meLlm.target_lang))}了，之後的回答和翻譯都用它`}</span>`);
+  const p = await api(`/api/papers/${pid}`);  // 每種語言各有一份摘要
+  if (S.paper?.id !== pid) return;
+  S.paper.summary = p.summary;
+  drawSummary();
+  if (!$("#chatOut .msg")) loadChat();  // 建議問題也換
+}
+for (const s of ["#trLang", "#setLang"]) $(s).onchange = (e) => pickLang(e.target.value);
+const setUi = (v) => { store.set("lantern.ui", v); location.reload(); };
+if (UI === "en") Object.assign($("#btnUi"), { textContent: "中", lang: "zh-Hant", title: "中文", ariaLabel: "切換成中文" });
+$("#btnUi").onclick = () => setUi(UI === "en" ? "zh" : "en");
+$("#setUi").value = UI;
+$("#setUi").onchange = (e) => setUi(e.target.value);
+
 async function refreshMeLlm() {
   meLlm = await api("/api/me/llm").catch(() => null);
   syncLlmHints();
+  fillLangs();
   return meLlm;
 }
 
@@ -3119,12 +3200,12 @@ addEventListener("hashchange", () => {
 });
 
 /** 「3 天前」「昨天」這類相對時間（首頁卡片）。 */
-const RTF = new Intl.RelativeTimeFormat("zh-TW", { numeric: "auto" });
+const RTF = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 function ago(t) {
   const s = Date.now() / 1000 - t;
   for (const [u, n] of [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])
     if (s >= n) return RTF.format(-Math.floor(s / n), u);
-  return "剛剛";
+  return T("剛剛");
 }
 /** 顯示方式的切換鈕：選了就換 target 的 data-mode（樣式全在 style.css），記在這台瀏覽器。 */
 function viewSwitch(seg, target, key, def) {
@@ -3138,13 +3219,15 @@ function viewSwitch(seg, target, key, def) {
 }
 viewSwitch($("#homeMode"), $("#homeView"), "lantern.homeMode", "lit");
 viewSwitch($("#wsMode"), $("#wsPapers"), "lantern.wsMode", "list");
+/** 作者、出處、年份。伺服器用中文標點接好的，英文介面換成半形。 */
+const by = (p) => (UI === "en" ? p.byline.replace(/ 等(?=，|$)/, " et al.").replace("，", ", ") : p.byline);
 const thumbURL = (pid, big) => `/api/papers/${encodeURIComponent(pid)}/thumb.png${big ? "?big=1" : ""}`;
 /** 首頁的紙堆：最上面是最新 3 篇的首頁，下面露出的紙邊跟篇數一樣多（--n，最多 12），所以論文多的主題看起來就比較厚。
  *  w = {id, name, count, recent, updated, tags}；沒有論文時是一張空白的紙框。 */
 function tile(w) {
   const sheets = (w.recent || []).slice(0, 3).reverse().map((pid, i, a) =>
     `<img class="sheet s${a.length - 1 - i}" src="${thumbURL(pid)}" alt="" loading="lazy">`).join("");
-  const meta = w.count ? `${w.count} 篇${w.updated ? `，${ago(w.updated)}更新` : ""}` : "還沒有論文";
+  const meta = w.count ? T`${w.count} 篇${w.updated ? T`，${ago(w.updated)}更新` : ""}` : T("還沒有論文");
   return `<button class="pile" data-id="${escapeHTML(w.id)}">
   <span class="cstack${w.count ? "" : " bare"}" style="--n:${Math.min(w.count || 0, 12)}" aria-hidden="true">${sheets}</span>
   <span class="cname">${escapeHTML(w.name)}</span><span class="ccount">${meta}</span>
@@ -3154,7 +3237,7 @@ function tile(w) {
 function allTile() {
   const by = [...library].sort((a, b) => b.created - a.created), cnt = {};
   library.forEach((p) => p.tags.forEach((t) => (cnt[t] = (cnt[t] || 0) + 1)));
-  return { id: "", name: "全部論文", count: library.length, recent: by.slice(0, 3).map((p) => p.id),
+  return { id: "", name: T("全部論文"), count: library.length, recent: by.slice(0, 3).map((p) => p.id),
            updated: by[0]?.created, tags: Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 2) };
 }
 /** 燈下的那一頁：最近加入的論文；論文庫是空的就換成休息的薛西弗斯。 */
@@ -3162,9 +3245,9 @@ function renderLit() {
   const p = library.reduce((m, x) => (!m || x.created > m.created ? x : m), null);
   $("#homeLit").innerHTML = `<div class="hcone" aria-hidden="true"></div><div class="lhang" aria-hidden="true"><div class="lchain"></div><span class="lamp3 pendant"><i class="b"></i><i class="f"></i><i class="l"></i></span></div>` + (p
     ? `<div class="hpaper" aria-hidden="true"><img src="${thumbURL(p.id, true)}" alt=""></div>
-      <div class="hcap"><span class="small muted">最近加入</span><h3>${escapeHTML(p.title || p.filename)}</h3>
-        ${p.byline ? `<p class="small muted">${escapeHTML(p.byline)}</p>` : ""}<button class="primary" data-id="${escapeHTML(p.id)}">開始讀</button></div>`
-    : `<div class="hcap bare">${sisyphus("rest", 240)}<h3>桌上還沒有論文</h3><p class="small muted">打開「全部論文」，上傳 PDF 或匯入 arXiv</p></div>`);
+      <div class="hcap"><span class="small muted">${T("最近加入")}</span><h3>${escapeHTML(p.title || p.filename)}</h3>
+        ${p.byline ? `<p class="small muted">${escapeHTML(by(p))}</p>` : ""}<button class="primary" data-id="${escapeHTML(p.id)}">${T("開始讀")}</button></div>`
+    : `<div class="hcap bare">${sisyphus("rest", 240)}<h3>${T("桌上還沒有論文")}</h3><p class="small muted">${T("打開「全部論文」，上傳 PDF 或匯入 arXiv")}</p></div>`);
 }
 
 async function showHome() {
@@ -3180,7 +3263,7 @@ $("#wsGrid").onclick = (e) => {
   if (b) showWs(workspaces.find((w) => w.id === b.dataset.id) || null);
 };
 $("#wsNew").onclick = async (e) => {
-  const name = await inlineInput(e.currentTarget, "新研究主題的名稱", "", "例如：RAG、待讀");
+  const name = await inlineInput(e.currentTarget, T("新研究主題的名稱"), "", T("例如：RAG、待讀"));
   if (name) showWs(await api("/api/workspaces", { method: "POST", body: { name } }));
 };
 
@@ -3189,7 +3272,7 @@ async function showWs(ws = curWs) {
   if (ws?.id !== curWs?.id) { wsTab = "papers"; wikiSlug = null; $("#wikiProg").textContent = ""; $("#wikiBar").hidden = true; }
   curWs = ws;
   setView("ws");
-  $("#wsTitle").textContent = ws ? ws.name : "全部論文";
+  $("#wsTitle").textContent = ws ? ws.name : T("全部論文");
   $$("#wsView .ws-only").forEach((b) => (b.hidden = !ws));
   $("#wsStatus").textContent = "";
   setWsTab(ws ? wsTab : "papers");
@@ -3227,23 +3310,23 @@ $("#wsSort").onchange = (e) => { wsSort = e.target.value; store.set("lantern.wsS
 
 /** 用 wsPaperList 畫卡片；focusId + sel 指定重畫後焦點放回哪顆按鈕。 */
 function paintWsCards(focusId, sel) {
-  const del = curWs ? "移出這個研究主題（論文本身保留）" : "刪除這篇論文";
+  const del = curWs ? T("移出這個研究主題（論文本身保留）") : T("刪除這篇論文");
   const html = [...wsPaperList].sort(SORTS[wsSort]).map((p) => `<div class="card${p.starred ? " starred" : ""}${p.fetching_bib ? " busy" : ""}" data-id="${escapeHTML(p.id)}">
       <img class="cthumb" src="${thumbURL(p.id)}" alt="" loading="lazy">
       <div class="cbody">
       <button class="copen">${escapeHTML(p.title || p.filename)}</button>
-      ${p.byline ? `<span class="cby">${escapeHTML(p.byline)}</span>` : ""}
-      ${p.fetching_bib ? '<span class="cstage">取得書目中</span>' : ""}
+      ${p.byline ? `<span class="cby">${escapeHTML(by(p))}</span>` : ""}
+      ${p.fetching_bib ? `<span class="cstage">${T("取得書目中")}</span>` : ""}
       ${p.tags.length ? `<div class="ptags">${p.tags.map((t) => `#${escapeHTML(t)}`).join(" ")}</div>` : ""}
       ${p.note ? `<p class="cnote">${escapeHTML(p.note)}</p>` : ""}</div>
-      <span class="cring">${trRing(p)}</span><span class="ccount" title="${fmtDate(p.created)} 加入">${new Date(p.created * 1000).toLocaleDateString("zh-TW")}</span>
+      <span class="cring">${trRing(p)}</span><span class="ccount" title="${T`${fmtDate(p.created)} 加入`}">${new Date(p.created * 1000).toLocaleDateString(LOCALE)}</span>
       <span class="cacts">
-        <button class="cact cnote-btn" aria-expanded="false" title="${p.note ? "編輯備註" : "寫備註"}"><svg aria-hidden="true"><use href="#i-pen"/></svg>備註</button>
-        <button class="cact ccite" aria-haspopup="dialog" title="複製引用格式"><svg aria-hidden="true"><use href="#i-quote"/></svg>引用</button>
-        <button class="cact cstar" aria-pressed="${!!p.starred}" aria-label="星號" title="${p.starred ? "取消星號" : "加星號"}"><svg aria-hidden="true"><use href="#i-star"/></svg></button>
+        <button class="cact cnote-btn" aria-expanded="false" title="${p.note ? T("編輯備註") : T("寫備註")}"><svg aria-hidden="true"><use href="#i-pen"/></svg>${T("備註")}</button>
+        <button class="cact ccite" aria-haspopup="dialog" title="${T("複製引用格式")}"><svg aria-hidden="true"><use href="#i-quote"/></svg>${T("引用#cite")}</button>
+        <button class="cact cstar" aria-pressed="${!!p.starred}" aria-label="${T("星號")}" title="${p.starred ? T("取消星號") : T("加星號")}"><svg aria-hidden="true"><use href="#i-star"/></svg></button>
         <button class="cact cdel" title="${del}" aria-label="${del}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></span></div>`);
   const box = $("#wsPapers");
-  if (!html.length) box.innerHTML = `<p class="cards-empty">${sisyphus("rest", 240, "wm")}<span>${curWs ? "這個研究主題還沒有論文：上傳 PDF、匯入 arXiv，或加入既有論文。" : "還沒有論文：上傳 PDF 或匯入 arXiv 開始。"}</span></p>`;
+  if (!html.length) box.innerHTML = `<p class="cards-empty">${sisyphus("rest", 240, "wm")}<span>${curWs ? T("這個研究主題還沒有論文：上傳 PDF、匯入 arXiv，或加入既有論文。") : T("還沒有論文：上傳 PDF 或匯入 arXiv 開始。")}</span></p>`;
   else patchCards(box, html);
   if (focusId) $(`#wsPapers .card[data-id="${CSS.escape(focusId)}"] ${sel}`)?.focus();
 }
@@ -3274,8 +3357,8 @@ const patchPaper = async (id, body) => Object.assign(cardPaper(id) || {}, await 
 function openNote(card, p) {
   const ta = document.createElement("textarea");
   ta.className = "cnote-ed"; ta.rows = 4; ta.value = p.note || "";
-  ta.placeholder = "寫下這篇的重點或待辦…";
-  ta.setAttribute("aria-label", `《${p.title || p.filename}》的備註（Ctrl+Enter 儲存，Esc 取消）`);
+  ta.placeholder = T("寫下這篇的重點或待辦…");
+  ta.setAttribute("aria-label", T`《${p.title || p.filename}》的備註（Ctrl+Enter 儲存，Esc 取消）`);
   const old = card.querySelector(".cnote");
   old ? old.replaceWith(ta) : card.querySelector(".cbody").append(ta);
   card.querySelector(".cnote-btn").setAttribute("aria-expanded", "true");
@@ -3291,7 +3374,7 @@ function openNote(card, p) {
     } catch (err) {  // 存失敗：留著編輯框和內容，再點進去、離開就會重試
       done = false;
       card.querySelector(".cerr")?.remove();
-      ta.insertAdjacentHTML("afterend", `<p class="cerr" role="alert">備註沒存到：${escapeHTML(err.message)}</p>`);
+      ta.insertAdjacentHTML("afterend", `<p class="cerr" role="alert">${T`備註沒存到：${escapeHTML(err.message)}`}</p>`);
     }
   };
   ta.onkeydown = (e) => {
@@ -3304,7 +3387,7 @@ function openNote(card, p) {
 function trRing(p) {
   if (!p.tr_done) return "";
   const pct = Math.round(100 * Math.min(1, p.tr_done / (p.tr_total || 1)));
-  return `<svg class="tr-ring${pct >= 100 ? " done" : ""}" viewBox="0 0 20 20" role="img" aria-label="對照翻譯 ${pct}%">
+  return `<svg class="tr-ring${pct >= 100 ? " done" : ""}" viewBox="0 0 20 20" role="img" aria-label="${T`對照翻譯 ${pct}%`}">
     <circle cx="10" cy="10" r="8"/><circle class="fill" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;
 }
 $("#wsPapers").onclick = async (e) => {
@@ -3313,7 +3396,7 @@ $("#wsPapers").onclick = async (e) => {
   if (!id || e.target.closest(".cnote-ed")) return;
   if (e.target.closest(".cstar")) {
     try { await patchPaper(id, { starred: !cardPaper(id)?.starred }); }
-    catch (err) { $("#wsStatus").textContent = `星號沒存到：${err.message}`; return; }
+    catch (err) { $("#wsStatus").textContent = T`星號沒存到：${err.message}`; return; }
     return paintWsCards(id, ".cstar");
   }
   if (e.target.closest(".cnote-btn")) return card.querySelector(".cnote-ed")?.focus() ?? openNote(card, cardPaper(id));
@@ -3322,7 +3405,7 @@ $("#wsPapers").onclick = async (e) => {
   if (!del) return openPaper(id);
   if (!armDelete(del)) return;
   try { await api(curWs ? `/api/workspaces/${curWs.id}/papers/${id}` : `/api/papers/${id}`, { method: "DELETE" }); }
-  catch (err) { $("#wsStatus").textContent = `${curWs ? "移出" : "刪除"}失敗：${err.message}`; return; }
+  catch (err) { $("#wsStatus").textContent = T`${curWs ? T("移出") : T("刪除")}失敗：${err.message}`; return; }
   delete del.dataset.armed;  // 還上膛的按鈕會讓 cardsBusy() 擋掉重畫，刪掉的卡片就留在畫面上
   showWs();
 };
@@ -3333,27 +3416,27 @@ let citePid = null, citeStyles = {};
 async function openCiteDlg(p) {
   citePid = p.id; citeStyles = {};
   $("#citePaper").textContent = p.title || p.filename;
-  $("#citeBody").innerHTML = '<p class="muted small">正在取得書目資料…第一次會花幾秒。</p>';
+  $("#citeBody").innerHTML = `<p class="muted small">${T("正在取得書目資料…第一次會花幾秒。")}</p>`;
   $("#citeDlg").showModal();
   try {
     const { styles } = await api(`/api/papers/${p.id}/cite`);
     if (citePid !== p.id) return;
     citeStyles = styles;
     $("#citeBody").innerHTML = CITE_STYLES.filter(([k]) => styles[k]).map(([k, name]) => `<section class="cstyle" data-k="${k}">
-        <div class="chead"><span>${name}</span><button type="button" class="btn btn-sm ccopy" data-k="${k}"><svg class="icon" aria-hidden="true"><use href="#i-copy-16"/></svg><span>複製</span></button></div>
+        <div class="chead"><span>${name}</span><button type="button" class="btn btn-sm ccopy" data-k="${k}"><svg class="icon" aria-hidden="true"><use href="#i-copy-16"/></svg><span>${T("複製")}</span></button></div>
         <pre>${escapeHTML(styles[k])}</pre></section>`).join("")
-      || '<p class="muted small">這篇論文的書目資料不夠，產生不了引用。</p>';
+      || `<p class="muted small">${T("這篇論文的書目資料不夠，產生不了引用。")}</p>`;
   } catch (err) {
-    if (citePid === p.id) $("#citeBody").innerHTML = `<p class="err small">取不到書目資料：${escapeHTML(err.message)}</p>`;
+    if (citePid === p.id) $("#citeBody").innerHTML = `<p class="err small">${T`取不到書目資料：${escapeHTML(err.message)}`}</p>`;
   }
 }
 $("#citeBody").onclick = async (e) => {
   const b = e.target.closest(".ccopy");
   if (!b) return;
   const label = b.querySelector("span");
-  try { await navigator.clipboard.writeText(citeStyles[b.dataset.k]); label.textContent = "已複製"; }
-  catch { label.textContent = "無法複製，請手動選取"; }
-  clearTimeout(b._t); b._t = setTimeout(() => (label.textContent = "複製"), 2000);
+  try { await navigator.clipboard.writeText(citeStyles[b.dataset.k]); label.textContent = T("已複製"); }
+  catch { label.textContent = T("無法複製，請手動選取"); }
+  clearTimeout(b._t); b._t = setTimeout(() => (label.textContent = T("複製")), 2000);
 };
 $("#citeClose").onclick = () => $("#citeDlg").close();
 // 開著時輪詢沒重畫卡片：關掉後補畫，焦點回到「引用」鈕
@@ -3382,9 +3465,9 @@ const shortTitle = (t) => { t = String(t).split(/[:：]/)[0].trim(); return t.le
 /** [[paper:pid#pN@aid]] 的晶片（Wiki、筆記預覽、筆記編輯器共用）：短標題 + 頁碼，點了 openAt。 */
 function citeChip(pid, page, aid) {
   const p = wsPaperList.find((x) => x.id === pid) || library.find((x) => x.id === pid) || (S.paper?.id === pid && S.paper);
-  const full = p ? p.title || p.filename : "論文";
-  return `<button class="wcite" data-pid="${escapeHTML(pid)}" data-page="${page}"${aid ? ` data-aid="${aid}"` : ""} title="${escapeHTML(full)}，第 ${page} 頁"
-    aria-label="開啟《${escapeHTML(full)}》第 ${page} 頁">${document.body.dataset.view !== "reader" ? `${citeNo.get(pid) || "＋"}:` : S.paper?.id === pid ? "" : `${escapeHTML(shortTitle(full))} `}p.${page}</button>`;
+  const full = p ? p.title || p.filename : T("論文");
+  return `<button class="wcite" data-pid="${escapeHTML(pid)}" data-page="${page}"${aid ? ` data-aid="${aid}"` : ""} title="${T`${escapeHTML(full)}，第 ${page} 頁`}"
+    aria-label="${T`開啟《${escapeHTML(full)}》第 ${page} 頁`}">${document.body.dataset.view !== "reader" ? `${citeNo.get(pid) || "＋"}:` : S.paper?.id === pid ? "" : `${escapeHTML(shortTitle(full))} `}p.${page}</button>`;
 }
 
 /** 把 [[slug|字]]、[[paper:pid#pN]] 換成自己產生的標記；先用佔位字串躲過 marked / DOMPurify，所有內容都 escape。 */
@@ -3422,16 +3505,16 @@ function renderCited(el, md, shared) {
     // 用 span 不用 button：瀏覽器把 button 當成一塊圖，前後都會斷行，標點就跑到下一行開頭
     const n = Object.assign(document.createElement("span"), { className: last?.classList?.contains("wnum") ? "wnum more" : "wnum", textContent: s.n, tabIndex: 0 });
     Object.assign(n.dataset, c.dataset, { pages: page });
-    n.setAttribute("role", "button"); n.setAttribute("aria-label", `出處 ${s.n}：${s.title}，第 ${page} 頁`);
+    n.setAttribute("role", "button"); n.setAttribute("aria-label", T`出處 ${s.n}：${s.title}，第 ${page} 頁`);
     c.replaceWith(n);
     if (n.previousSibling?.nodeType === 3) n.previousSibling.data += "\u2060";  // 號碼也不要自己跑到下一行（word joiner，看不見）
   }
-  for (const p of $$("p", el)) if (p.children.length && !p.textContent.replace(/[\d\s,\u2060]/g, "") && [...p.children].every((x) => x.matches(".wnum"))) { p.className = "wonly"; p.prepend("出處 "); }
+  for (const p of $$("p", el)) if (p.children.length && !p.textContent.replace(/[\d\s,\u2060]/g, "") && [...p.children].every((x) => x.matches(".wnum"))) { p.className = "wonly"; p.prepend(T("出處 ")); }
   if (shared) return;
   if (el.closest("#wikiPage")) citeNo = new Map([...src].map(([pid, s]) => [pid, s.n]));
-  if (src.size) el.insertAdjacentHTML("beforeend", `<section class="srcs" aria-label="出處"><h4>出處</h4><ol>${[...src].map(([pid, s]) =>
+  if (src.size) el.insertAdjacentHTML("beforeend", `<section class="srcs" aria-label="${T("出處")}"><h4>${T("出處")}</h4><ol>${[...src].map(([pid, s]) =>
     `<li value="${s.n}"><span class="st">${escapeHTML(s.title)}</span> <span class="sp">${[...s.pages].sort((a, b) => a - b).map((p) =>
-      `<button class="spage" data-pid="${escapeHTML(pid)}" data-page="${p}" aria-label="第 ${p} 頁">p.${p}</button>`).join("")}</span></li>`).join("")}</ol></section>`);
+      `<button class="spage" data-pid="${escapeHTML(pid)}" data-page="${p}" aria-label="${T`第 ${p} 頁`}">p.${p}</button>`).join("")}</span></li>`).join("")}</ol></section>`);
 }
 // 滑過或聚焦號碼：說是哪一篇、哪幾頁；移到小卡上可以點頁碼
 const srcTip = $("#srcTip");
@@ -3439,7 +3522,7 @@ let tipTimer = 0;
 function showTip(n) {
   clearTimeout(tipTimer);
   const p = [...wsPaperList, ...library].find((x) => x.id === n.dataset.pid), pages = n.dataset.pages.split(",");
-  srcTip.innerHTML = `<b>${escapeHTML(p?.title || p?.filename || "論文")}</b><span>${pages.map((p) => `<button class="spage" data-pid="${escapeHTML(n.dataset.pid)}" data-page="${p}">第 ${p} 頁</button>`).join("")}</span>`;
+  srcTip.innerHTML = `<b>${escapeHTML(p?.title || p?.filename || T("論文"))}</b><span>${pages.map((p) => `<button class="spage" data-pid="${escapeHTML(n.dataset.pid)}" data-page="${p}">${T`第 ${p} 頁`}</button>`).join("")}</span>`;
   srcTip.hidden = false;
   const r = n.getBoundingClientRect(), t = srcTip.getBoundingClientRect();
   srcTip.style.left = `${Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2))}px`;
@@ -3462,19 +3545,19 @@ async function loadWiki(keep = false) {
   try {
     w = await api(`/api/workspaces/${ws.id}/wiki`);
   } catch (e) {
-    page.innerHTML = `<p class="cards-empty err">讀不到這個研究主題的 Wiki：${escapeHTML(e.message)}</p>`;
+    page.innerHTML = `<p class="cards-empty err">${T`讀不到這個研究主題的 Wiki：${escapeHTML(e.message)}`}</p>`;
     return;
   }
   if (curWs?.id !== ws.id) return;
-  $("#wikiPending").textContent = w.pending ? `${w.pending} 篇論文待整理` : w.pages.length ? "所有論文都已整理" : "";
+  $("#wikiPending").textContent = w.pending ? T`${w.pending} 篇論文待整理` : w.pages.length ? T("所有論文都已整理") : "";
   $("#wikiUpdate").disabled = wikiBusy || !w.pending;
   if (w.running && !wikiBusy) $("#wikiUpdate").onclick();  // 重新整理前已在跑：接回進度
   drawWikiList(w.pages);
   if (!w.pages.length) {
-    page.innerHTML = `<div class="wempty">${sisyphus("rest", 240, "wm")}<h3>這個研究主題還沒有 Wiki</h3>
-      <p>按「更新 Wiki」，Lantern 會逐篇讀過這裡的論文，為每篇寫一頁重點，把反覆出現的方法、概念與資料集整理成跨論文的條目，最後寫一頁總覽串起全部。</p>
-      <p>每個說法都標著出處，點一下就回到論文的那一頁。之後加入新論文再按一次，只會整理新的那幾篇。</p>
-      ${w.pending ? "" : "<p>先到「論文」分頁加入論文，才有東西可以整理。</p>"}</div>`;
+    page.innerHTML = `<div class="wempty">${sisyphus("rest", 240, "wm")}<h3>${T("這個研究主題還沒有 Wiki")}</h3>
+      <p>${T("按「更新 Wiki」，Lantern 會逐篇讀過這裡的論文，為每篇寫一頁重點，把反覆出現的方法、概念與資料集整理成跨論文的條目，最後寫一頁總覽串起全部。")}</p>
+      <p>${T("每個說法都標著出處，點一下就回到論文的那一頁。之後加入新論文再按一次，只會整理新的那幾篇。")}</p>
+      ${w.pending ? "" : `<p>${T("先到「論文」分頁加入論文，才有東西可以整理。")}</p>`}</div>`;
     return;
   }
   if (keep && (page.matches(".editing, .diffing") || $("#wikiAsk")?.childElementCount)) return;
@@ -3499,12 +3582,12 @@ const byName = (a, b) => isZh(b) - isZh(a) || byStroke.compare(splitTitle(a.titl
 let wikiPages = [];
 function drawWikiList(pages = wikiPages) {
   wikiPages = pages;
-  const q = $("#wikiFind").value.trim().toLowerCase(), row = (p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}"${p.slug === wikiSlug ? ' aria-current="page"' : ""}>${wikiName(p.title, p.edited ? '<i class="wed" title="你改過這一頁"></i>' : "")}</button></li>`;
+  const q = $("#wikiFind").value.trim().toLowerCase(), row = (p) => `<li><button class="witem${p.slug === "index" ? " home" : ""}" data-slug="${escapeHTML(p.slug)}"${p.slug === wikiSlug ? ' aria-current="page"' : ""}>${wikiName(p.title, p.edited ? `<i class="wed" title="${T("你改過這一頁")}"></i>` : "")}</button></li>`;
   const hit = pages.filter((p) => !q || p.title.toLowerCase().includes(q)), home = hit.filter((p) => p.slug === "index");
   const paper = hit.filter((p) => p.slug.startsWith("paper-")).sort(byName), idea = hit.filter((p) => p.slug !== "index" && !p.slug.startsWith("paper-")).sort(byName);
   $("#wikiFind").hidden = pages.length < 9;
-  $("#wikiList").innerHTML = [["", home], ["概念與方法", idea], ["論文", paper]].filter(([, x]) => x.length).map(([t, x]) =>
-    `${t ? `<h3>${t}<span>${x.length}</span></h3>` : ""}<ul>${x.map(row).join("")}</ul>`).join("") || '<p class="muted small">沒有符合的頁面。</p>';
+  $("#wikiList").innerHTML = [["", home], [T("概念與方法"), idea], [T("論文"), paper]].filter(([, x]) => x.length).map(([t, x]) =>
+    `${t ? `<h3>${t}<span>${x.length}</span></h3>` : ""}<ul>${x.map(row).join("")}</ul>`).join("") || `<p class="muted small">${T("沒有符合的頁面。")}</p>`;
 }
 $("#wikiFind").oninput = () => drawWikiList();
 
@@ -3514,7 +3597,7 @@ async function showWikiPage(slug) {
   try {
     p = await api(`/api/workspaces/${ws.id}/wiki/${encodeURIComponent(slug)}`);
   } catch (e) {
-    page.innerHTML = `<p class="cards-empty err">開不了「${escapeHTML(slug)}」這一頁：${escapeHTML(e.message)}</p>`;
+    page.innerHTML = `<p class="cards-empty err">${T`開不了「${escapeHTML(slug)}」這一頁：${escapeHTML(e.message)}`}</p>`;
     return;
   }
   if (curWs?.id !== ws.id) return;
@@ -3531,20 +3614,20 @@ async function saveWikiPage(p, title, markdown) {
   const r = await reach(wikiURL(p), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, markdown, base: p.updated }) });
   const out = await r.json().catch(() => ({}));
   if (r.status === 409 && out.updated) { p.updated = out.updated; return false; }
-  if (!r.ok) throw new Error(typeof out.detail === "string" ? out.detail : "沒有存成");
+  if (!r.ok) throw new Error(typeof out.detail === "string" ? said(out.detail) : T("沒有存成"));
   loadWiki();  // 左欄的標題和「改過」記號也要換
   return true;
 }
-const WIKI_CLASH = "這一頁剛剛在別的地方更新過。再按一次會用你這份，原本那份留在歷史版本。";
+const WIKI_CLASH = T("這一頁剛剛在別的地方更新過。再按一次會用你這份，原本那份留在歷史版本。");
 /** 平常看的樣子：標題右邊三個動作（編輯、請 AI 改、更多）。 */
 function drawWikiPage(p) {
   const page = $("#wikiPage"), can = p.slug !== "index";
   page.className = "wpage";
   page.innerHTML = `<header class="whead"><h1 class="wtitle" tabindex="-1">${wikiName(p.title)}</h1>
-      <div class="wtools"><button data-w="edit">${icon("pen")}編輯</button><button data-w="ai">請 AI 改</button><details class="mnu"><summary aria-label="這一頁的其他動作" title="其他動作">${icon("more")}</summary>
-        <div class="menu"><button data-w="history">歷史版本</button>${can ? '<button data-w="delete">刪除這一頁</button>' : ""}</div></details></div></header>
+      <div class="wtools"><button data-w="edit">${icon("pen")}${T("編輯")}</button><button data-w="ai">${T("請 AI 改")}</button><details class="mnu"><summary aria-label="${T("這一頁的其他動作")}" title="${T("其他動作")}">${icon("more")}</summary>
+        <div class="menu"><button data-w="history">${T("歷史版本")}</button>${can ? `<button data-w="delete">${T("刪除這一頁")}</button>` : ""}</div></details></div></header>
     <div id="wikiAsk"></div><div class="wbody"></div>
-    <p class="wmeta">${p.edited ? `你在 ${fmtDate(p.edited)} 改過，更新 Wiki 時不會動你寫的，${can ? "新論文的重點接在最後面" : "也不會重寫"}` : `更新於 ${fmtDate(p.updated)}`}${p.sources?.length ? `，整理自 ${p.sources.length} 篇論文` : ""}</p>`;
+    <p class="wmeta">${p.edited ? T`你在 ${fmtDate(p.edited)} 改過，更新 Wiki 時不會動你寫的，${can ? T("新論文的重點接在最後面") : T("也不會重寫")}` : T`更新於 ${fmtDate(p.updated)}`}${p.sources?.length ? T`，整理自 ${p.sources.length} 篇論文` : ""}</p>`;
   renderCited($(".wbody", page), p.body);
   $(".whead", page).onclick = async (e) => {
     const b = e.target.closest("[data-w]"), w = b?.dataset.w;
@@ -3553,7 +3636,7 @@ function drawWikiPage(p) {
     if (w === "history") { $(".mnu", page).open = false; showWikiHistory(p); }
     if (w === "delete" && armDelete(b)) {
       try { await api(wikiURL(p), { method: "DELETE" }); store.del(wikiDraft(p)); await loadWiki(); focusWikiTitle(); }
-      catch (err) { $("#wikiAsk").innerHTML = `<p class="err">沒有刪掉：${escapeHTML(err.message)}</p>`; }
+      catch (err) { $("#wikiAsk").innerHTML = `<p class="err">${T`沒有刪掉：${escapeHTML(err.message)}`}</p>`; }
     }
   };
 }
@@ -3563,10 +3646,10 @@ async function editWikiPage(p, text) {
   const page = $("#wikiPage"), kit = await cmKit(), key = wikiDraft(p), left = text === undefined ? store.get(key, "") : "";
   if (wikiSlug !== p.slug) return;  // 等編輯器載入的時候換頁了
   page.className = "wpage editing";
-  page.innerHTML = `<header class="whead"><input class="wtitle" id="wikiTitle" aria-label="標題" value="${escapeHTML(p.title)}">
-      <div class="wtools"><button data-w="cancel">取消</button><button data-w="save" class="primary">儲存</button></div></header>
-    <p class="whint" role="status">${left ? "接著上次沒存的內容，按「取消」就丟掉。" : "可以用 Markdown。「1:p.2」是出處，刪掉就沒有了。"}</p><div class="cmdoc wbody"></div>`;
-  const view = kit.mount($(".cmdoc", page), left || (text ?? p.body), "這一頁的內容", (md) => store.set(key, md));
+  page.innerHTML = `<header class="whead"><input class="wtitle" id="wikiTitle" aria-label="${T("標題")}" value="${escapeHTML(p.title)}">
+      <div class="wtools"><button data-w="cancel">${T("取消")}</button><button data-w="save" class="primary">${T("儲存")}</button></div></header>
+    <p class="whint" role="status">${left ? T("接著上次沒存的內容，按「取消」就丟掉。") : T("可以用 Markdown。「1:p.2」是出處，刪掉就沒有了。")}</p><div class="cmdoc wbody"></div>`;
+  const view = kit.mount($(".cmdoc", page), left || (text ?? p.body), T("這一頁的內容"), (md) => store.set(key, md));
   view.focus();
   $(".whead", page).onclick = async (e) => {
     const b = e.target.closest("[data-w]"), w = b?.dataset.w, md = view.state.doc.toString(), title = $("#wikiTitle").value.trim() || p.title;
@@ -3576,16 +3659,16 @@ async function editWikiPage(p, text) {
       try {
         if (await saveWikiPage(p, title, md === p.body ? p.markdown : md)) store.del(key);  // 只改標題：內容原封不動送回去
         else { $(".whint", page).textContent = WIKI_CLASH; b.disabled = false; }
-      } catch (err) { $(".whint", page).innerHTML = `<span class="err">沒有存成：${escapeHTML(err.message)}。內容還在這裡。</span>`; b.disabled = false; }
+      } catch (err) { $(".whint", page).innerHTML = `<span class="err">${T`沒有存成：${escapeHTML(err.message)}。內容還在這裡。`}</span>`; b.disabled = false; }
     }
   };
 }
 /** 請 AI 改：挑一個常用的，或自己寫。改完先看差在哪，按「採用」才存。 */
-const WIKI_ASKS = ["精簡一半", "寫得更白話", "加一張比較表", "補上各論文的限制"];
+const WIKI_ASKS = [T("精簡一半"), T("寫得更白話"), T("加一張比較表"), T("補上各論文的限制")];
 function askWikiAI(p) {
   const box = $("#wikiAsk");
   box.innerHTML = `<form class="waiform"><div class="waichips">${WIKI_ASKS.map((t) => `<button type="button">${t}</button>`).join("")}</div>
-    <div class="wairow"><input aria-label="想怎麼改" placeholder="或直接寫想怎麼改，例如：以育種的角度重寫背景"><button class="primary">改寫</button><button type="button" class="link" data-x>取消</button></div></form>`;
+    <div class="wairow"><input aria-label="${T("想怎麼改")}" placeholder="${T("或直接寫想怎麼改，例如：以育種的角度重寫背景")}"><button class="primary">${T("改寫")}</button><button type="button" class="link" data-x>${T("取消")}</button></div></form>`;
   const f = $("form", box), input = $("input", f);
   input.focus();
   $("[data-x]", f).onclick = () => { box.innerHTML = ""; };
@@ -3594,17 +3677,17 @@ function askWikiAI(p) {
     e.preventDefault();
     const want = input.value.trim();
     if (!want) return;
-    box.innerHTML = `<p class="waiwait" role="status">${sisyphus("push", 32)}<span>改寫中…通常不到一分鐘</span><button type="button" class="link">不等了</button></p>`;
+    box.innerHTML = `<p class="waiwait" role="status">${sisyphus("push", 32)}<span>${T("改寫中…通常不到一分鐘")}</span><button type="button" class="link">${T("不等了")}</button></p>`;
     const wait = box.firstChild, ctl = new AbortController();
     $("button", wait).onclick = () => { box.innerHTML = ""; ctl.abort(); };
-    const onWait = (w) => { $("span:not([class])", wait).textContent = w === "queue" ? "排隊中，輪到你就開始" : "改寫中…通常不到一分鐘"; };
+    const onWait = (w) => { $("span:not([class])", wait).textContent = w === "queue" ? T("排隊中，輪到你就開始") : T("改寫中…通常不到一分鐘"); };
     try {
       const md = (await stream(wikiURL(p, "/revise"), { body: { instruction: want }, signal: ctl.signal, onWait }, () => {})).replace(/^\s*```(?:markdown|md)?\s*\n([\s\S]*?)```\s*$/, "$1");
       if (wait.isConnected) showWikiDiff(p, noTitle(md, {}).trim(), want);  // 換頁、開始編輯或按了不等：結果就不要了
     } catch (err) {
       if (!wait.isConnected) return;
       box.replaceChildren(f);  // 想怎麼改還留在框裡，直接再按一次
-      f.insertAdjacentHTML("beforeend", `<p class="err small" role="alert">沒有改成：${escapeHTML(err.message)}</p>`);
+      f.insertAdjacentHTML("beforeend", `<p class="err small" role="alert">${T`沒有改成：${escapeHTML(err.message)}`}</p>`);
     }
   };
 }
@@ -3630,29 +3713,29 @@ function drawDiff(p, md) {
 }
 function showWikiDiff(p, md, want) {
   const n = drawDiff(p, md);
-  $("#wikiAsk").innerHTML = `<div class="waibar"><span role="status">依「${escapeHTML(want)}」${n ? `改了 ${n} 段，還沒存` : "看過，沒有要改的地方"}</span><span><button data-d="no">${n ? "不用" : "知道了"}</button>${n ? '<button data-d="edit">再自己改</button><button data-d="yes" class="primary">採用</button>' : ""}</span></div>`;
+  $("#wikiAsk").innerHTML = `<div class="waibar"><span role="status">${T`依「${escapeHTML(want)}」${n ? T`改了 ${n} 段，還沒存` : T("看過，沒有要改的地方")}`}</span><span><button data-d="no">${n ? T("不用") : T("知道了")}</button>${n ? `<button data-d="edit">${T("再自己改")}</button><button data-d="yes" class="primary">${T("採用")}</button>` : ""}</span></div>`;
   $("#wikiAsk .waibar").onclick = async (e) => {
     const d = e.target.closest("[data-d]")?.dataset.d, say = $("#wikiAsk [role=status]");
     if (d === "no") drawWikiPage(p);
     if (d === "edit") editWikiPage(p, md);
-    if (d === "yes") try { if (!await saveWikiPage(p, p.title, md)) say.textContent = WIKI_CLASH; } catch (err) { say.innerHTML = `<span class="err">沒有存成：${escapeHTML(err.message)}</span>`; }
+    if (d === "yes") try { if (!await saveWikiPage(p, p.title, md)) say.textContent = WIKI_CLASH; } catch (err) { say.innerHTML = `<span class="err">${T`沒有存成：${escapeHTML(err.message)}`}</span>`; }
   };
 }
 /** 歷史版本：選一份，看換回去會變成怎樣，再決定。 */
 async function showWikiHistory(p) {
   const box = $("#wikiAsk");
   let vs;
-  try { vs = await api(wikiURL(p, "/versions")); } catch (err) { box.innerHTML = `<p class="err">讀不到歷史版本：${escapeHTML(err.message)}</p>`; return; }
+  try { vs = await api(wikiURL(p, "/versions")); } catch (err) { box.innerHTML = `<p class="err">${T`讀不到歷史版本：${escapeHTML(err.message)}`}</p>`; return; }
   if (!box.isConnected) return;
-  if (!vs.length) { box.innerHTML = '<p class="waiwait">還沒有以前的版本。之後每次改動，換掉的那份都會留在這裡。</p>'; return; }
-  box.innerHTML = `<div class="waibar"><label>換回 <select aria-label="選一個以前的版本">${vs.map((v) => `<option value="${v.id}">${fmtDate(v.saved)}，${v.mine ? "你改的" : "AI 整理的"}</option>`).join("")}</select></label>
-    <span><button data-d="no">關閉</button><button data-d="yes" class="primary">換回這一版</button></span></div>`;
+  if (!vs.length) { box.innerHTML = `<p class="waiwait">${T("還沒有以前的版本。之後每次改動，換掉的那份都會留在這裡。")}</p>`; return; }
+  box.innerHTML = `<div class="waibar"><label>${T("換回")} <select aria-label="${T("選一個以前的版本")}">${vs.map((v) => `<option value="${v.id}">${T`${fmtDate(v.saved)}，${v.mine ? T("你改的") : T("AI 整理的")}`}</option>`).join("")}</select></label>
+    <span><button data-d="no">${T("關閉")}</button><button data-d="yes" class="primary">${T("換回這一版")}</button></span></div>`;
   const pick = $("select", box), draw = () => { const v = vs.find((x) => x.id === +pick.value); drawDiff(p, noTitle(v.markdown, { title: v.title, edited: v.mine })); };
   pick.onchange = draw; draw();
   $(".waibar", box).onclick = async (e) => {
     const d = e.target.closest("[data-d]")?.dataset.d;
     if (d === "no") drawWikiPage(p);
-    if (d === "yes") try { await api(wikiURL(p, `/versions/${pick.value}/restore`), { method: "POST" }); await loadWiki(); } catch (err) { box.insertAdjacentHTML("beforeend", `<p class="err">沒有換回去：${escapeHTML(err.message)}</p>`); }
+    if (d === "yes") try { await api(wikiURL(p, `/versions/${pick.value}/restore`), { method: "POST" }); await loadWiki(); } catch (err) { box.insertAdjacentHTML("beforeend", `<p class="err">${T`沒有換回去：${escapeHTML(err.message)}`}</p>`); }
   };
 }
 /* 整理方式：每個研究主題各自一份（docs/wiki.md） */
@@ -3669,12 +3752,12 @@ $("#howLen").onclick = (e) => { const b = e.target.closest("[data-v]"); if (b) s
 $("#howForm").onsubmit = async (e) => {
   e.preventDefault();
   const parts = howParts().filter((x) => x.checked).map((x) => x.value);
-  if (!parts.length) { $("#howMsg").textContent = "至少留一個段落。"; return; }
+  if (!parts.length) { $("#howMsg").textContent = T("至少留一個段落。"); return; }
   try {
     await api(`/api/workspaces/${curWs.id}/wiki-rules`, { method: "PUT", body: { length: $('#howLen [aria-pressed="true"]').dataset.v, parts, note: $("#howNote").value.trim(), auto: $("#howAuto").checked } });
     $("#howDlg").close();
-    toast("<span>整理方式存好了，之後整理新論文時套用</span>");
-  } catch (err) { $("#howMsg").textContent = `沒有存成：${err.message}`; }
+    toast(`<span>${T("整理方式存好了，之後整理新論文時套用")}</span>`);
+  } catch (err) { $("#howMsg").textContent = T`沒有存成：${err.message}`; }
 };
 
 function focusWikiTitle() {
@@ -3694,7 +3777,7 @@ async function openCite(c) {
     setTimeout(() => goToPage(+c.dataset.page - 1), 300);  // 同搜尋結果：等頁面排好再跳
   } catch (err) {
     showWs();
-    $("#wsStatus").innerHTML = `<span class="err">開不了這篇論文：${escapeHTML(err.message)}（可能已經被刪除）</span>`;
+    $("#wsStatus").innerHTML = `<span class="err">${T`開不了這篇論文：${escapeHTML(err.message)}（可能已經被刪除）`}</span>`;
   }
 }
 $("#wsWiki").onclick = async (e) => {
@@ -3718,11 +3801,11 @@ function drawAskPapers() {
   $("#askPapers").classList.toggle("some", n > 0);
   $("#askPapers").innerHTML = all.filter((p) => !q || `${p.title} ${p.byline || ""}`.toLowerCase().includes(q)).map((p) => {
     const on = askOn.has(p.id), t = escapeHTML(p.title || p.filename);
-    return `<li><button type="button" data-id="${p.id}" aria-pressed="${on}" title="${on ? "不看這篇" : n ? "這篇也看" : "只看這篇"}"><img src="${thumbURL(p.id)}" alt="" loading="lazy"><span><b>${t}</b>${p.byline ? `<small>${escapeHTML(p.byline)}</small>` : ""}</span>${on ? icon("close") : ""}</button></li>`; }).join("");
-  $("#askCount").textContent = n ? `只看 ${n} 篇` : `看全部 ${all.length} 篇`;
+    return `<li><button type="button" data-id="${p.id}" aria-pressed="${on}" title="${on ? T("不看這篇") : n ? T("這篇也看") : T("只看這篇")}"><img src="${thumbURL(p.id)}" alt="" loading="lazy"><span><b>${t}</b>${p.byline ? `<small>${escapeHTML(by(p))}</small>` : ""}</span>${on ? icon("close") : ""}</button></li>`; }).join("");
+  $("#askCount").textContent = n ? T`只看 ${n} 篇` : T`看全部 ${all.length} 篇`;
   $("#askAll").hidden = !n; $("#askHint").hidden = n > 0;
   $("#askScope").hidden = !n;
-  $("#askScope").innerHTML = n ? `只看${all.filter((p) => askOn.has(p.id)).slice(0, 2).map((p) => `《${escapeHTML(shortTitle(p.title || p.filename))}》`).join("")}${n > 2 ? `等 ${n} 篇` : ""}<button type="button" class="link small" id="askReset">看全部</button>` : "";
+  $("#askScope").innerHTML = n ? `${T`只看${titled(all.filter((p) => askOn.has(p.id)).slice(0, 2).map((p) => p.title || p.filename))}${n > 2 ? T`等 ${n} 篇` : ""}`}<button type="button" class="link small" id="askReset">${T("看全部")}</button>` : "";
   store.set(askKey(), JSON.stringify([...askOn]));
 }
 $("#askPapers").onclick = (e) => {
@@ -3733,6 +3816,8 @@ $("#askPapers").onclick = (e) => {
 $("#askFind").oninput = drawAskPapers;
 $("#askAll").onclick = () => { askOn.clear(); drawAskPapers(); };
 $("#askScope").onclick = (e) => { if (e.target.id === "askReset") { askOn.clear(); drawAskPapers(); $("#qaInput").focus(); } };
+/** 《甲》《乙》；英文是 “A”, “B”。 */
+const titled = (list) => list.map((t) => T`《${escapeHTML(shortTitle(t))}》`).join(UI === "en" ? ", " : "");
 const askPapers = () => (askOn.size ? [...askOn] : null);
 
 /** 上次選的論文；清單還沒讀到（剛切換主題）就先不動，renderWsCards 讀到會再叫一次。 */
@@ -3750,7 +3835,7 @@ async function loadAsk() {
   try {
     [msgs, w] = await Promise.all([api(`/api/workspaces/${ws.id}/ask`), api(`/api/workspaces/${ws.id}/wiki`)]);
   } catch (e) {
-    out.innerHTML = `<p class="cards-empty err">讀不到問答紀錄：${escapeHTML(e.message)}</p>`;
+    out.innerHTML = `<p class="cards-empty err">${T`讀不到問答紀錄：${escapeHTML(e.message)}`}</p>`;
     return;
   } finally { askLoading = false; }
   if (curWs?.id !== ws.id) return;
@@ -3765,9 +3850,9 @@ async function loadAsk() {
   const empty = !w.pages.length;
   $("#qaInput").disabled = $("#qaForm button").disabled = empty;
   $("#askClear").hidden = !msgs.length;
-  if (empty) out.insertAdjacentHTML("beforeend", `<div class="wempty qempty"><h3>先有 Wiki，才能問</h3>
-    <p>問答會先查這個研究主題的 Wiki 再回答。現在還沒有任何 Wiki 頁：到 Wiki 分頁按「更新 Wiki」，整理好就能回來問。</p>
-    <button class="tool" data-go="wiki">到 Wiki 分頁</button></div>`);
+  if (empty) out.insertAdjacentHTML("beforeend", `<div class="wempty qempty"><h3>${T("先有 Wiki，才能問")}</h3>
+    <p>${T("問答會先查這個研究主題的 Wiki 再回答。現在還沒有任何 Wiki 頁：到 Wiki 分頁按「更新 Wiki」，整理好就能回來問。")}</p>
+    <button class="tool" data-go="wiki">${T("到 Wiki 分頁")}</button></div>`);
 }
 
 /** 一則問答：問題是可收合的條目標題（<details>），回答是一張羊皮紙放在同一個條目裡；
@@ -3778,9 +3863,9 @@ function addAsk(role, text, q, id, papers) {
     item.className = "qitem";
     item.open = true;
     if (id) item.dataset.id = id;
-    item.innerHTML = '<summary class="qa user"><span class="qtext"></span><button class="qdel" type="button" aria-label="刪除這一題"><svg aria-hidden="true"><use href="#i-close"/></svg></button></summary>';
+    item.innerHTML = `<summary class="qa user"><span class="qtext"></span><button class="qdel" type="button" aria-label="${T("刪除這一題")}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></summary>`;
     $(".qtext", item).textContent = text;
-    if (papers?.length) item.insertAdjacentHTML("beforeend", `<p class="qfrom">只看${papers.map((x) => `《${escapeHTML(shortTitle(wsPaperList.find((p) => p.id === x)?.title || "已刪除的論文"))}》`).join("")}</p>`);
+    if (papers?.length) item.insertAdjacentHTML("beforeend", `<p class="qfrom">${T`只看${titled(papers.map((x) => wsPaperList.find((p) => p.id === x)?.title || T("已刪除的論文")))}`}</p>`);
     $("#askOut").appendChild(item);
     return item.firstChild;
   }
@@ -3796,19 +3881,19 @@ function addAsk(role, text, q, id, papers) {
 function addSave(d, question, answer) {
   const f = document.createElement("div");
   f.className = "qsave";
-  f.innerHTML = '<button class="qsavebtn">存成 Wiki 頁</button><span class="qstat" role="status"></span>';
+  f.innerHTML = `<button class="qsavebtn">${T("存成 Wiki 頁")}</button><span class="qstat" role="status"></span>`;
   const b = f.firstChild, st = f.lastChild, ws = curWs;
   b.onclick = async () => {
     b.disabled = true;
-    st.textContent = "整理成 Wiki 頁中…";
+    st.textContent = T("整理成 Wiki 頁中…");
     try {
       const p = await api(`/api/workspaces/${ws.id}/ask/save`, { method: "POST", body: { question, answer } });
       b.remove();
-      st.innerHTML = `已存成 Wiki 頁<a class="wref" href="#" data-slug="${escapeHTML(p.slug)}">${escapeHTML(p.title)}</a>`;
+      st.innerHTML = `${T("已存成 Wiki 頁")}<a class="wref" href="#" data-slug="${escapeHTML(p.slug)}">${escapeHTML(p.title)}</a>`;
       $("a", st).focus();
     } catch (e) {
       b.disabled = false;
-      st.innerHTML = `<span class="err">沒有存成：${escapeHTML(e.message)}</span>`;
+      st.innerHTML = `<span class="err">${T`沒有存成：${escapeHTML(e.message)}`}</span>`;
     }
   };
   d.appendChild(f);
@@ -3854,7 +3939,7 @@ $("#wsAsk").onclick = async (e) => {
       item.remove();
       if (!$("#askOut .qitem")) $("#askClear").hidden = true;
     } catch (err) {
-      del.textContent = "刪不掉";
+      del.textContent = T("刪不掉");
     }
     return;
   }
@@ -3871,7 +3956,7 @@ $("#wikiUpdate").onclick = async () => {
   wikiBusy = true;
   $("#wikiUpdate").disabled = true;
   // 推石動畫只建一次，之後只換文字（重建會讓動畫跳回第一格）
-  prog.innerHTML = `<span class="sis-line">${sisyphus("push", 48)}<span class="wmsg">開始整理…</span></span>`;
+  prog.innerHTML = `<span class="sis-line">${sisyphus("push", 48)}<span class="wmsg">${T("開始整理…")}</span></span>`;
   bar.removeAttribute("value"); bar.hidden = false;
   try {
     await stream(`/api/workspaces/${ws.id}/wiki/update`, {}, (_, t) => {
@@ -3879,13 +3964,13 @@ $("#wikiUpdate").onclick = async () => {
       try { m = JSON.parse(t); } catch { m = { msg: t }; }
       if (!here()) return;
       const msg = $(".wmsg", prog);
-      if (msg) msg.textContent = m.msg || ""; else prog.textContent = m.msg || "";
+      (msg || prog).textContent = said(m.msg || "");
       bar.hidden = false;
       if (m.total) { bar.max = m.total; bar.value = m.done || 0; }
     });
-    if (here()) prog.innerHTML = `<span class="sis-line">${sisyphus("summit", 48)}Wiki 已更新。</span>`;
+    if (here()) prog.innerHTML = `<span class="sis-line">${sisyphus("summit", 48)}${T("Wiki 已更新。")}</span>`;
   } catch (e) {
-    if (here()) prog.innerHTML = `<span class="sis-line">${sisyphus("fall", 48)}<span class="err">更新沒有完成：${escapeHTML(e.message)}。已整理好的論文會保留，再按一次「更新 Wiki」只做剩下的。</span></span>`;
+    if (here()) prog.innerHTML = `<span class="sis-line">${sisyphus("fall", 48)}<span class="err">${T`更新沒有完成：${escapeHTML(e.message)}。已整理好的論文會保留，再按一次「更新 Wiki」只做剩下的。`}</span></span>`;
   }
   wikiBusy = false;
   bar.hidden = true;
@@ -3899,7 +3984,7 @@ $("#wsFile").onchange = (e) => {
   if (f) uploadFile(f, curWs?.id, $("#wsStatus"));
 };
 $("#wsArxiv").onclick = async (e) => {
-  const url = await inlineInput(e.currentTarget, "arXiv 編號或 PDF 網址", "", "arXiv 編號或 PDF 網址");
+  const url = await inlineInput(e.currentTarget, T("arXiv 編號或 PDF 網址"), "", T("arXiv 編號或 PDF 網址"));
   if (url) importArxiv(url, curWs?.id, $("#wsStatus"));
 };
 $("#wsAdd").onclick = async () => {
@@ -3907,7 +3992,7 @@ $("#wsAdd").onclick = async () => {
   await loadLibrary();
   const rest = library.filter((p) => !inWs.has(p.id));
   $("#addList").innerHTML = rest.map((p) => `<li><button class="aitem" data-id="${escapeHTML(p.id)}">${escapeHTML(p.title || p.filename)}</button></li>`).join("")
-    || '<li class="muted small">所有論文都已經在這個研究主題裡了。</li>';
+    || `<li class="muted small">${T("所有論文都已經在這個研究主題裡了。")}</li>`;
   $("#addDlg").showModal();
 };
 $("#addList").onclick = async (e) => {
@@ -3919,7 +4004,7 @@ $("#addList").onclick = async (e) => {
 };
 $("#addClose").onclick = () => $("#addDlg").close();
 $("#wsRename").onclick = async (e) => {
-  const name = await inlineInput(e.currentTarget, "研究主題名稱", curWs.name);
+  const name = await inlineInput(e.currentTarget, T("研究主題名稱"), curWs.name);
   if (name && name !== curWs.name) showWs(await api(`/api/workspaces/${curWs.id}`, { method: "PATCH", body: { name } }));
 };
 $("#wsDelete").onclick = async (e) => {
@@ -3937,7 +4022,7 @@ function inlineInput(anchor, label, value = "", placeholder = "") {
     inp.className = "inline-in";
     inp.value = value;
     inp.placeholder = placeholder;
-    inp.setAttribute("aria-label", `${label}（Enter 確認，Esc 取消）`);
+    inp.setAttribute("aria-label", T`${label}（Enter 確認，Esc 取消）`);
     anchor.hidden = true;
     anchor.after(inp);
     inp.focus();
@@ -3961,7 +4046,7 @@ function inlineInput(anchor, label, value = "", placeholder = "") {
 }
 
 // 刪除一律按兩下（不用 confirm()）：第一下按鈕變朱色、換成一句俚語提醒刪了救不回來，3 秒內再按才刪
-const DELETE_IDIOMS = ["覆水難收，再按一次", "潑出去的水收不回來", "一去不復返，確定？", "船過水無痕，真的要刪？", "此去無回頭，再按一次"];
+const DELETE_IDIOMS = [T("覆水難收，再按一次"), T("潑出去的水收不回來"), T("一去不復返，確定？"), T("船過水無痕，真的要刪？"), T("此去無回頭，再按一次")];
 let idiomTurn = 0;
 /** 回傳 true = 已上膛的第二下，該刪了；false = 第一下，只上膛。 */
 function armDelete(b) {
@@ -3982,13 +4067,13 @@ addEventListener("pointerdown", (e) => $$("details.mnu[open]").forEach((d) => d.
 addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.mnu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); }); });
 $("#userBox .menu").onclick = () => { $("#userBox").open = false; };
 // 主題：自動（跟系統）→ 淺色 → 深色；<head> 裡的小段程式在畫面出來前就套用
-const THEMES = { auto: "自動（跟隨系統）", light: "淺色", dark: "深色" };
+const THEMES = { auto: T("自動（跟隨系統）"), light: T("淺色"), dark: T("深色") };
 function setTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
   store.set("lantern.theme", t);
   const keys = Object.keys(THEMES), next = keys[(keys.indexOf(t) + 1) % keys.length];
-  const b = $("#btnTheme"), label = `主題：${THEMES[t]}。按一下改成${THEMES[next]}`;
+  const b = $("#btnTheme"), label = T`主題：${THEMES[t]}。按一下改成${THEMES[next]}`;
   b.innerHTML = `<svg aria-hidden="true"><use href="#i-theme-${t}"/></svg>`;
   b.setAttribute("aria-label", label);
   b.title = label;
@@ -4002,20 +4087,20 @@ $("#btnSettings").onclick = openSettings;
 $$(".open-llm-set").forEach((b) => (b.onclick = () => (meLlm?.auth_mode === "local" ? (location.href = "/console/#models") : openSettings())));
 
 function fillPresets(sel, presets, current) {
-  sel.innerHTML = '<option value="">（沿用 / 自訂）</option>' +
-    (presets || []).map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.label)}</option>`).join("");
+  sel.innerHTML = `<option value="">${T("（沿用 / 自訂）")}</option>` +
+    (presets || []).map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(said(p.label))}</option>`).join("");
   sel.value = current || "";
 }
 
 function renderTestResult(box, res) {
   if (!res) { box.innerHTML = ""; return; }
-  if (res.mock) { box.innerHTML = '<p class="ok">MOCK 模式正常運作中。</p>'; return; }
+  if (res.mock) { box.innerHTML = `<p class="ok">${T("MOCK 模式正常運作中。")}</p>`; return; }
   const rows = Object.entries(res).filter(([k, v]) => v && typeof v === "object" && ("ok" in v || "skipped" in v || "same_as" in v));
-  box.innerHTML = `<table><thead><tr><th>角色</th><th>模型</th><th>狀態</th></tr></thead><tbody>${rows.map(([k, v]) => {
-    const st = v.same_as ? `<span class="muted">同 ${escapeHTML(v.same_as)}</span>`
+  box.innerHTML = `<table><thead><tr><th>${T("角色")}</th><th>${T("模型")}</th><th>${T("狀態")}</th></tr></thead><tbody>${rows.map(([k, v]) => {
+    const st = v.same_as ? `<span class="muted">${T`同 ${escapeHTML(v.same_as)}`}</span>`
       : v.skipped ? `<span class="muted">${escapeHTML(v.skipped)}</span>`
-      : v.ok ? `<span class="ok">正常</span>${v.reply ? ` <span class="muted small">(${escapeHTML(v.reply)})</span>` : ""}${v.dim ? ` <span class="muted small">(${v.dim}d)</span>` : ""}`
-      : `<span class="err">${escapeHTML(v.error || "失敗")}</span>`;
+      : v.ok ? `<span class="ok">${T("正常")}</span>${v.reply ? ` <span class="muted small">(${escapeHTML(v.reply)})</span>` : ""}${v.dim ? ` <span class="muted small">(${v.dim}d)</span>` : ""}`
+      : `<span class="err">${escapeHTML(said(v.error) || T("失敗"))}</span>`;
     return `<tr><td>${escapeHTML(TASK_NAMES[k] || k)}</td><td>${escapeHTML(v.model || "—")}</td><td>${st}</td></tr>`;
   }).join("")}</tbody></table>`;
 }
@@ -4027,9 +4112,9 @@ function syncUserKeyUI() {
   const enabled = isLocal ? true : $("#setLlmEnabled").checked;
   $("#setByokRow").hidden = isLocal || !canByok;
   $("#setLlmManaged").hidden = canByok;
-  if (!canByok) $("#setLlmManaged").textContent = "目前由管理員統一提供模型與金鑰；你仍可修改偏好回答語言。";
+  if (!canByok) $("#setLlmManaged").textContent = T("目前由管理員統一提供模型與金鑰。");
   const lockModel = !canByok || (!isLocal && !enabled);
-  $$("#setLlmFields input:not(#setLang), #setLlmFields select, #setClearKey, #setAdvBox input, #setAdvBox select").forEach((el) => {
+  $$("#setLlmFields input, #setLlmFields select, #setClearKey, #setAdvBox input, #setAdvBox select").forEach((el) => {
     el.disabled = lockModel;
   });
   const presetObj = (meLlm.presets || []).find((p) => p.id === $("#setPreset").value);
@@ -4039,20 +4124,20 @@ function syncUserKeyUI() {
 function paintMeLlm(data) {
   meLlm = data;
   syncLlmHints();
+  fillLangs();
   const ul = data.llm || {}, eff = data.effective || {};
-  const srcName = { user: "個人設定", system: "站點系統設定", env: "環境預設" }[eff.source] || eff.source;
+  const srcName = { user: T("個人設定"), system: T("站點系統設定"), env: T("環境預設") }[eff.source] || eff.source;
   $("#setLlmEff").textContent = eff.llm_configured
-    ? `目前使用（${srcName}）：${eff.provider} / ${eff.model || "—"}`
-    : "目前尚未設定可用模型與金鑰。";
+    ? T`目前使用（${srcName}）：${eff.provider} / ${eff.model || "—"}`
+    : T("目前尚未設定可用模型與金鑰。");
   fillPresets($("#setPreset"), data.presets, ul.preset);
   $("#setLlmEnabled").checked = data.auth_mode === "local" ? true : !!ul.enabled;
-  $("#setLang").value = data.target_lang || eff.target_lang || "";
   $("#setBaseUrl").value = ul.base_url || (data.auth_mode === "local" ? eff.base_url || "" : "");
   const key = ul.provider === "anthropic" ? (ul.anthropic_api_key || ul.api_key || "") : (ul.api_key || "");
   $("#setApiKey").value = "";
   $("#setApiKey").dataset.cleared = "";
   $("#setApiKey").placeholder = (ul.has_api_key || ul.has_anthropic_api_key)
-    ? `已設定（${key}），留空保留舊金鑰` : "sk-... 或 EMPTY（本機免金鑰）";
+    ? T`已設定（${key}），留空保留舊金鑰` : T("sk-... 或 EMPTY（本機免金鑰）");
   $("#setModel").value = ul.model || (data.auth_mode === "local" ? eff.model || "" : "");
   $("#setFastModel").value = ul.fast_model || "";
   $("#setVlmModel").value = ul.vlm_model || "";
@@ -4061,7 +4146,7 @@ function paintMeLlm(data) {
   $("#setConcurrency").value = ul.concurrency || 4;
   $("#setReasoning").value = ul.reasoning || "auto";
   $("#setS2Key").value = "";
-  $("#setS2Key").placeholder = data.has_s2_api_key ? `已設定（${data.s2_api_key}）` : "選填，避免推薦限流";
+  $("#setS2Key").placeholder = data.has_s2_api_key ? T`已設定（${data.s2_api_key}）` : T("選填，避免推薦限流");
   $("#setLlmMsg").textContent = "";
   $("#setLlmTestOut").innerHTML = "";
   syncUserKeyUI();
@@ -4093,12 +4178,12 @@ $("#setApiKey").oninput = () => { $("#setApiKey").dataset.cleared = ""; };
 $("#setClearKey").onclick = () => {
   $("#setApiKey").value = "";
   $("#setApiKey").dataset.cleared = "1";
-  $("#setApiKey").placeholder = "已標記清除（按下儲存後生效）";
+  $("#setApiKey").placeholder = T("已標記清除（按下儲存後生效）");
 };
 
 function collectUserLlmBody() {
   const canByok = meLlm && (meLlm.allow_user_keys || meLlm.is_admin);
-  const body = { target_lang: $("#setLang").value.trim() };
+  const body = {};
   const s2 = $("#setS2Key").value.trim();
   if (s2) body.s2_api_key = s2;
   if (!canByok) return body;
@@ -4131,11 +4216,11 @@ function collectUserLlmBody() {
 $("#btnSaveMyLlm").onclick = async () => {
   const msg = $("#setLlmMsg");
   msg.className = "small muted";
-  msg.textContent = "儲存中…";
+  msg.textContent = T("儲存中…");
   try {
     paintMeLlm(await api("/api/me/llm", { method: "PUT", body: collectUserLlmBody() }));
     msg.className = "small ok";
-    msg.textContent = "已儲存";
+    msg.textContent = T("已儲存");
   } catch (e) {
     msg.className = "small err";
     msg.textContent = e.message;
@@ -4144,7 +4229,7 @@ $("#btnSaveMyLlm").onclick = async () => {
 $("#btnTestMyLlm").onclick = async () => {
   const out = $("#setLlmTestOut"), btn = $("#btnTestMyLlm");
   btn.disabled = true;
-  out.innerHTML = '<p class="muted">測試連線中…</p>';
+  out.innerHTML = `<p class="muted">${T("測試連線中…")}</p>`;
   try {
     renderTestResult(out, await api("/api/me/llm/test", { method: "POST", body: collectUserLlmBody() }));
     muiTables(out);
@@ -4155,12 +4240,12 @@ $("#btnTestMyLlm").onclick = async () => {
 $("#btnPwSave").onclick = async () => {
   const msg = $("#pwMsg");
   msg.className = "small muted";
-  msg.textContent = "更新中…";
+  msg.textContent = T("更新中…");
   try {
     await api("/api/auth/password", { method: "POST", body: { old_password: $("#pwOld").value, new_password: $("#pwNew").value } });
     $("#pwOld").value = $("#pwNew").value = "";
     msg.className = "small ok";
-    msg.textContent = "密碼已更新";
+    msg.textContent = T("密碼已更新");
   } catch (e) {
     msg.className = "small err";
     msg.textContent = e.message;
@@ -4170,7 +4255,7 @@ $("#setClose").onclick = () => $("#setDlg").close();
 $("#setTrack").onchange = async (e) => {
   const track_reading = e.target.checked;
   try { await api("/api/me/settings", { method: "PUT", body: { track_reading } }); if (!track_reading) readSpans.clear(); }
-  catch (err) { e.target.checked = !track_reading; toast(`<span class="err">沒有存成：${escapeHTML(err.message)}</span>`); }
+  catch (err) { e.target.checked = !track_reading; toast(`<span class="err">${T`沒有存成：${escapeHTML(err.message)}`}</span>`); }
 };
 
 /* ---------------- 閱讀時間（docs/usage.md） ----------------
@@ -4196,13 +4281,13 @@ setInterval(() => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) sendReading(); });
 
 /* ---------------- API 用量（docs/usage.md） ---------------- */
-const TASK_NAMES = { chat: "聊天", explain: "解釋選取", translate: "翻譯", summary: "摘要", highlight: "自動標重點",
-  outline: "AI 大綱", cite: "引用", suggest: "建議問題", wiki: "Wiki", align: "對齊", note: "筆記草稿",
-  vision: "看圖", ocr: "OCR", health: "連線檢查", query: "理解問題", llm: "文字模型", embed: "Embedding" };
+const TASK_NAMES = { chat: T("聊天"), explain: T("解釋選取"), translate: T("翻譯"), summary: T("摘要"), highlight: T("自動標重點"),
+  outline: T("AI 大綱"), cite: T("引用#cite"), suggest: T("建議問題"), wiki: "Wiki", align: T("對齊"), note: T("筆記草稿"),
+  vision: T("看圖"), ocr: "OCR", health: T("連線檢查"), query: T("理解問題"), llm: T("文字模型"), embed: "Embedding" };
 const usd = (n) => n ? "$" + n.toFixed(n >= 1 ? 2 : 4) : "$0";
 // 以 token 為主（各家主控台都先看 token）；花費只是依內建價目表的估算，自架與未列價的模型算 $0
-const num = (n) => (n || 0).toLocaleString("zh-TW");
-const compact = (n) => new Intl.NumberFormat("zh-TW", { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
+const num = (n) => (n || 0).toLocaleString(LOCALE);
+const compact = (n) => new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
 const promptTokens = (r) => (r.input || 0) + (r.cache_write || 0) + (r.cache_read || 0);
 const hitRate = (r) => { const all = promptTokens(r);
   return all ? Math.round(100 * (r.cache_read || 0) / all) + "%" : "–"; };
@@ -4218,7 +4303,7 @@ function muiTables(root) {
 }
 
 /* ---- 設定視窗：首頁是清單，點進去在同一個視窗換內容，左上角返回 ---- */
-const UVIEWS = { home: "設定", stats: "閱讀與用量", llm: "AI 模型與金鑰", pw: "修改密碼" };
+const UVIEWS = { home: T("設定"), stats: T("閱讀與用量"), llm: T("AI 模型與金鑰"), pw: T("修改密碼") };
 function setUserView(v) {
   const dlg = $("#setDlg");
   dlg.dataset.view = v;
@@ -4238,12 +4323,12 @@ $("#setBack").onclick = () => { const from = $("#setDlg").dataset.view; setUserV
 $("#setDlg").addEventListener("cancel", (e) => { if ($("#setDlg").dataset.view !== "home") { e.preventDefault(); $("#setBack").click(); } });
 
 /* ---- 閱讀紀錄與 API 用量（只有自己看得到，docs/usage.md） ---- */
-const WD = ["日", "一", "二", "三", "四", "五", "六"];
+const WD = [T("日"), T("一"), T("二"), T("三"), T("四"), T("五"), T("六")];
 const dayKey = localDay, addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 /** 秒數 → 大字＋小單位 */
 function dur(s, big = true) {
   const m = Math.round(s / 60), h = Math.floor(m / 60), u = (n, t) => (big ? `<b>${n}</b><i>${t}</i>` : `${n} ${t}`);
-  return h ? `${u(h, "小時")}${m % 60 ? ` ${u(m % 60, "分")}` : ""}` : u(m, "分鐘");
+  return h ? `${u(h, T("小時"))}${m % 60 ? ` ${u(m % 60, T("分"))}` : ""}` : u(m, T("分鐘"));
 }
 const LEVELS = [0, 1, 15, 30, 60];  // 分鐘：沒讀、15 分以內、半小時以內、一小時以內、更多
 const levelOf = (s) => LEVELS.filter((m) => s / 60 >= m && s > 0).length - (s > 0 ? 1 : 0);
@@ -4254,8 +4339,8 @@ async function drawWeek() {
   if (!reading) return;
   const t = new Date(), wk = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6)), sum = wk.reduce((a, d) => a + (reading.daily[dayKey(d)] || 0), 0);
   $("#uWeek").innerHTML = wk.map((d) => `<i class="lv${levelOf(reading.daily[dayKey(d)] || 0)}"></i>`).join("");
-  $("#uLead").textContent = sum ? `這 7 天讀了 ${dur(sum, false)}` : "這 7 天還沒有閱讀紀錄";
-  $("#uSub").textContent = `${reading.streak ? `連續 ${reading.streak} 天，` : ""}看閱讀紀錄與 API 用量`;
+  $("#uLead").textContent = sum ? T`這 7 天讀了 ${dur(sum, false)}` : T("這 7 天還沒有閱讀紀錄");
+  $("#uSub").textContent = T`${reading.streak ? T`連續 ${reading.streak} 天，` : ""}看閱讀紀錄與 API 用量`;
 }
 
 $("#statDays").onclick = (e) => {
@@ -4267,7 +4352,7 @@ $("#statDays").onclick = (e) => {
 
 async function drawStats() {
   const el = $("#statsView"), days = statDays;
-  if (!el.innerHTML) el.innerHTML = '<p class="muted small">讀取中…</p>';
+  if (!el.innerHTML) el.innerHTML = `<p class="muted small">${T("讀取中…")}</p>`;
   let r, u;
   try { [r, u] = await Promise.all([api(`/api/me/reading?days=${days}&today=${localDay(new Date())}`), api(`/api/me/usage?days=${days}`)]); }
   catch (e) { el.innerHTML = `<p class="err">${escapeHTML(e.message)}</p>`; return; }
@@ -4275,33 +4360,33 @@ async function drawStats() {
   reading = r;
   const today = new Date(), wk = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)), diff = r.total - r.prev;
   const { orig, tr } = r.per_page, slow = Math.max(orig, tr), mins = (s) => (s / 60).toFixed(1);
-  const topics = r.topics.slice(0, 3), rest = r.topics.slice(3).reduce((a, x) => a + x.s, 0), parts = rest ? [...topics, { name: `其他 ${r.topics.length - 3} 個主題`, s: rest, other: true }] : topics;
-  el.innerHTML = `${$("#setTrack").checked ? "" : '<p class="unote uoff">現在沒有在記錄閱讀時間，下面是以前的紀錄。</p>'}
+  const topics = r.topics.slice(0, 3), rest = r.topics.slice(3).reduce((a, x) => a + x.s, 0), parts = rest ? [...topics, { name: T`其他 ${r.topics.length - 3} 個主題`, s: rest, other: true }] : topics;
+  el.innerHTML = `${$("#setTrack").checked ? "" : `<p class="unote uoff">${T("現在沒有在記錄閱讀時間，下面是以前的紀錄。")}</p>`}
     <div class="ucells">
-      <section><h3>總閱讀時間</h3><p class="ubig">${dur(r.total)}</p>
-        <p class="unote">${r.total ? `讀了 ${r.papers} 篇、${num(r.pages)} 頁` : "打開論文閱讀就會開始計時"}</p>
-        <p class="unote">${r.prev ? `比前 ${days} 天${diff >= 0 ? "多" : "少"} ${dur(Math.abs(diff), false)}` : "&nbsp;"}</p></section>
-      <section><h3>平均每頁</h3><p class="ubig">${r.per_page.all ? `<b>${mins(r.per_page.all)}</b><i>分鐘</i>` : "<b>—</b>"}</p>
-        ${orig && tr ? `<dl class="ucmp"><dt>原文</dt><dd><i style="width:${100 * orig / slow}%"></i></dd><dd>${mins(orig)}</dd><dt>開譯文</dt><dd><i style="width:${100 * tr / slow}%"></i></dd><dd>${mins(tr)}</dd></dl>` : '<p class="unote">有開過譯文之後，這裡會比較兩種速度</p>'}</section>
-      <section><h3>連續閱讀</h3><p class="ubig"><b>${r.streak}</b><i>天</i></p>
+      <section><h3>${T("總閱讀時間")}</h3><p class="ubig">${dur(r.total)}</p>
+        <p class="unote">${r.total ? T`讀了 ${r.papers} 篇、${num(r.pages)} 頁` : T("打開論文閱讀就會開始計時")}</p>
+        <p class="unote">${r.prev ? T`比前 ${days} 天${diff >= 0 ? T("多") : T("少")} ${dur(Math.abs(diff), false)}` : "&nbsp;"}</p></section>
+      <section><h3>${T("平均每頁")}</h3><p class="ubig">${r.per_page.all ? `<b>${mins(r.per_page.all)}</b><i>${T("分鐘")}</i>` : "<b>—</b>"}</p>
+        ${orig && tr ? `<dl class="ucmp"><dt>${T("原文")}</dt><dd><i style="width:${100 * orig / slow}%"></i></dd><dd>${mins(orig)}</dd><dt>${T("開譯文")}</dt><dd><i style="width:${100 * tr / slow}%"></i></dd><dd>${mins(tr)}</dd></dl>` : `<p class="unote">${T("有開過譯文之後，這裡會比較兩種速度")}</p>`}</section>
+      <section><h3>${T("連續閱讀")}</h3><p class="ubig"><b>${r.streak}</b><i>${T("天")}</i></p>
         <ol class="uweekbig">${wk.map((d) => { const s = r.daily[dayKey(d)] || 0; return `<li data-tip="${tipDay(d, s)}"><i class="${s ? "on" : ""}"></i>${WD[d.getDay()]}</li>`; }).join("")}</ol>
-        <p class="unote">最長連續 ${r.best} 天，共 ${r.active} 個閱讀日</p></section>
+        <p class="unote">${T`最長連續 ${r.best} 天，共 ${r.active} 個閱讀日`}</p></section>
     </div>
     <div class="urow">
-      <section class="uheat"><header><div><h3>活躍度</h3><p class="unote" id="heatSpan"></p></div>
-          <span><button type="button" class="icon" id="heatPrev" aria-label="更早"><svg aria-hidden="true"><use href="#i-back"/></svg></button><button type="button" class="icon" id="heatNext" aria-label="更近"><svg aria-hidden="true"><use href="#i-back"/></svg></button></span></header>
+      <section class="uheat"><header><div><h3>${T("活躍度")}</h3><p class="unote" id="heatSpan"></p></div>
+          <span><button type="button" class="icon" id="heatPrev" aria-label="${T("更早")}"><svg aria-hidden="true"><use href="#i-back"/></svg></button><button type="button" class="icon" id="heatNext" aria-label="${T("更近")}"><svg aria-hidden="true"><use href="#i-back"/></svg></button></span></header>
         <div id="heat"></div>
-        <p class="ukey"><span>少</span>${[0, 1, 2, 3, 4].map((l) => `<i class="lv${l}"></i>`).join("")}<span>多</span></p></section>
-      <section class="uwhere"><h3>時間花在哪</h3><p class="unote">依研究主題</p>
-        ${r.total ? donut(parts, r.total) : '<p class="unote unone">開始讀論文後，這裡會分出每個主題的時間。</p>'}
+        <p class="ukey"><span>${T("少")}</span>${[0, 1, 2, 3, 4].map((l) => `<i class="lv${l}"></i>`).join("")}<span>${T("多")}</span></p></section>
+      <section class="uwhere"><h3>${T("時間花在哪")}</h3><p class="unote">${T("依研究主題")}</p>
+        ${r.total ? donut(parts, r.total) : `<p class="unote unone">${T("開始讀論文後，這裡會分出每個主題的時間。")}</p>`}
         <ul class="urank time">${parts.map((x, i) => `<li><i class="dot p${x.other ? "x" : i}"></i><span>${escapeHTML(x.name)}</span><b>${Math.round(100 * x.s / r.total)}%</b></li>`).join("")}</ul></section>
     </div>
-    <div class="uapi"><header><h3>API 用量</h3><p class="unote">只算你自己的呼叫</p></header>${u.total.calls ? apiCells(u, days) : '<p class="unote">這段期間還沒有呼叫模型。</p>'}</div>`;
+    <div class="uapi"><header><h3>${T("API 用量")}</h3><p class="unote">${T("只算你自己的呼叫")}</p></header>${u.total.calls ? apiCells(u, days) : `<p class="unote">${T("這段期間還沒有呼叫模型。")}</p>`}</div>`;
   heatBack = 0; drawHeat();
   $("#heatPrev").onclick = () => { heatBack++; drawHeat(); };
   $("#heatNext").onclick = () => { heatBack--; drawHeat(); };
 }
-const tipDay = (d, s) => `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${s ? `讀了 ${dur(s, false)}` : "沒有閱讀"}`;
+const tipDay = (d, s) => T`${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${s ? T`讀了 ${dur(s, false)}` : T("沒有閱讀")}`;
 
 /** 每欄一週、每列星期幾，一次看 30 週 */
 function drawHeat() {
@@ -4309,24 +4394,24 @@ function drawHeat() {
   let cells = "", months = "", lastM = -1;
   for (let w = 0; w < W; w++) {
     const first = addDays(start, w * 7);
-    if (first.getMonth() !== lastM && first.getDate() <= 7) { months += `<span style="grid-column:${w + 2}">${first.getMonth() + 1}月</span>`; lastM = first.getMonth(); }
+    if (first.getMonth() !== lastM && first.getDate() <= 7) { months += `<span style="grid-column:${w + 2}">${first.toLocaleDateString(LOCALE, { month: "short" })}</span>`; lastM = first.getMonth(); }
     for (let k = 0; k < 7; k++) {
       const d = addDays(first, k), s = reading.daily[dayKey(d)] || 0;
       cells += d > now ? `<i style="grid-area:${k + 2}/${w + 2}" class="no"></i>` : `<i style="grid-area:${k + 2}/${w + 2}" class="lv${levelOf(s)}" data-tip="${tipDay(d, s)}"></i>`;
     }
   }
-  $("#heat").innerHTML = `<div class="hgrid" role="img" aria-label="每天閱讀時間">${months}${[1, 3, 5].map((k) => `<b style="grid-row:${k + 2}">${WD[k]}</b>`).join("")}${cells}</div>`;
+  $("#heat").innerHTML = `<div class="hgrid" role="img" aria-label="${T("每天閱讀時間")}">${months}${[1, 3, 5].map((k) => `<b style="grid-row:${k + 2}">${WD[k]}</b>`).join("")}${cells}</div>`;
   $("#heat").scrollLeft = 1e5;  // 窄螢幕先看最近的日子
-  $("#heatSpan").textContent = `每天讀了多久，${start.getFullYear()}/${start.getMonth() + 1}/${start.getDate()} 到${heatBack ? ` ${end.getFullYear()}/${end.getMonth() + 1}/${end.getDate()}` : "今天"}`;
+  $("#heatSpan").textContent = T`每天讀了多久，${start.getFullYear()}/${start.getMonth() + 1}/${start.getDate()} 到${heatBack ? ` ${end.getFullYear()}/${end.getMonth() + 1}/${end.getDate()}` : T("今天")}`;
   $("#heatNext").disabled = !heatBack;
   $("#heatPrev").disabled = !Object.keys(reading.daily).some((k) => k < dayKey(start));
 }
 
 function donut(parts, total) {
   const R = 46, C = 2 * Math.PI * R; let at = 0;
-  return `<svg class="udonut" viewBox="0 0 120 120" role="img" aria-label="${parts.map((x) => `${escapeHTML(x.name)} ${Math.round(100 * x.s / total)}%`).join("、")}">${parts.map((x, i) => {
-    const len = C * x.s / total, a = `<circle class="p${x.other ? "x" : i}" cx="60" cy="60" r="${R}" stroke-dasharray="${Math.max(0, len - 2)} ${C}" stroke-dashoffset="${-at}" data-tip="${escapeHTML(x.name)}：${dur(x.s, false)}"/>`;
-    at += len; return a; }).join("")}<text x="60" y="58">${total < 3600 ? Math.max(1, Math.round(total / 60)) : (total / 3600).toFixed(total < 36e4 ? 1 : 0)}</text><text class="s" x="60" y="74">${total < 3600 ? "分鐘" : "小時"}</text></svg>`;
+  return `<svg class="udonut" viewBox="0 0 120 120" role="img" aria-label="${parts.map((x) => `${escapeHTML(x.name)} ${Math.round(100 * x.s / total)}%`).join(T("、"))}">${parts.map((x, i) => {
+    const len = C * x.s / total, a = `<circle class="p${x.other ? "x" : i}" cx="60" cy="60" r="${R}" stroke-dasharray="${Math.max(0, len - 2)} ${C}" stroke-dashoffset="${-at}" data-tip="${T`${escapeHTML(x.name)}：${dur(x.s, false)}`}"/>`;
+    at += len; return a; }).join("")}<text x="60" y="58">${total < 3600 ? Math.max(1, Math.round(total / 60)) : (total / 3600).toFixed(total < 36e4 ? 1 : 0)}</text><text class="s" x="60" y="74">${total < 3600 ? T("分鐘") : T("小時")}</text></svg>`;
 }
 
 function apiCells(u, days) {
@@ -4334,10 +4419,10 @@ function apiCells(u, days) {
   for (const x of u.daily_model || []) by.set(x.day, (by.get(x.day) || 0) + (x.tokens || 0));
   const list = Array.from({ length: days }, (_, i) => addDays(new Date(), i - days + 1)), top = Math.max(1, ...by.values()), peak = [...by].sort((a, b) => b[1] - a[1])[0]?.[0];
   const rank = (head, rows, name) => `<section><h4>${head}</h4><ul class="urank api">${rows.slice(0, 5).map((x) => `<li><span>${escapeHTML(name(x))}</span><em>${compact(x.tokens)}</em><b>${Math.round(100 * (x.tokens || 0) / t.tokens)}%</b><s style="width:${100 * (x.tokens || 0) / (rows[0].tokens || 1)}%"></s></li>`).join("")}</ul></section>`;
-  return `<dl class="ustat"><div><dt>Tokens</dt><dd>${compact(t.tokens)}</dd></div><div><dt>呼叫</dt><dd>${num(t.calls)}</dd></div><div><dt>快取命中</dt><dd>${hitRate(t)}</dd></div>
-      <div data-tip="依內建價目表估算；自架與未列價的模型不計"><dt>估算花費</dt><dd>${usd(t.cost)}</dd></div></dl>
-    <ol class="ubars" style="--n:${days}" aria-label="每天的 tokens">${list.map((d, i) => { const k = dayKey(d), v = by.get(k) || 0; return `<li data-tip="${d.getMonth() + 1}/${d.getDate()}：${num(v)} tokens"><i style="height:${v ? Math.max(3, Math.round(123 * v / top / 5) * 5 + 3) : 0}px"></i>${k === peak ? `<em>${compact(v)}</em>` : ""}${(list.length - 1 - i) % Math.ceil(days / 6) === 0 ? `<span>${d.getMonth() + 1}/${d.getDate()}</span>` : ""}</li>`; }).join("")}</ol>
-    <div class="uranks">${rank("功能", u.by_task, (x) => TASK_NAMES[x.task] || x.task)}${rank("模型", u.by_model, (x) => x.model)}${rank("論文", u.top_papers, (x) => x.title || "（已刪除）")}</div>`;
+  return `<dl class="ustat"><div><dt>Tokens</dt><dd>${compact(t.tokens)}</dd></div><div><dt>${T("呼叫")}</dt><dd>${num(t.calls)}</dd></div><div><dt>${T("快取命中")}</dt><dd>${hitRate(t)}</dd></div>
+      <div data-tip="${T("依內建價目表估算；自架與未列價的模型不計")}"><dt>${T("估算花費")}</dt><dd>${usd(t.cost)}</dd></div></dl>
+    <ol class="ubars" style="--n:${days}" aria-label="${T("每天的 tokens")}">${list.map((d, i) => { const k = dayKey(d), v = by.get(k) || 0; return `<li data-tip="${T`${d.getMonth() + 1}/${d.getDate()}：${num(v)} tokens`}"><i style="height:${v ? Math.max(3, Math.round(123 * v / top / 5) * 5 + 3) : 0}px"></i>${k === peak ? `<em>${compact(v)}</em>` : ""}${(list.length - 1 - i) % Math.ceil(days / 6) === 0 ? `<span>${d.getMonth() + 1}/${d.getDate()}</span>` : ""}</li>`; }).join("")}</ol>
+    <div class="uranks">${rank(T("功能"), u.by_task, (x) => TASK_NAMES[x.task] || x.task)}${rank(T("模型"), u.by_model, (x) => x.model)}${rank(T("論文"), u.top_papers, (x) => x.title || T("（已刪除）"))}</div>`;
 }
 // 圖上的提示：方格、圓環、長條共用一個
 const uTip = document.createElement("div"); uTip.className = "utip"; uTip.hidden = true; $("#setDlg").append(uTip);
@@ -4356,7 +4441,7 @@ $("#btnReport").onclick = () => {
   // 在閱讀自己的論文時自動附上論文與目前頁碼（從 1 起）
   const p = document.body.dataset.view === "reader" && S.paper && !RO() ? S.paper : null;
   reportCtx = p ? { paper_id: p.id, page: S.current + 1 } : {};
-  $("#reportCtx").textContent = p ? `會附上：${p.title}，第 ${S.current + 1} 頁` : "不會附上論文";
+  $("#reportCtx").textContent = p ? T`會附上：${p.title}，第 ${S.current + 1} 頁` : T("不會附上論文");
   $("#setDlg").close();
   $("#reportDlg").showModal();
   $("#reportText").focus();
@@ -4370,9 +4455,9 @@ $("#reportForm").onsubmit = async (e) => {
     await api("/api/report", { method: "POST", body: { ...reportCtx, text } });
     $("#reportText").value = "";
     $("#reportDlg").close();
-    toast("<span>已送出，謝謝回報</span>");
+    toast(`<span>${T("已送出，謝謝回報")}</span>`);
   } catch (err) {
-    toast(`<span class="err">沒有送出：${escapeHTML(err.message)}</span>`);
+    toast(`<span class="err">${T`沒有送出：${escapeHTML(err.message)}`}</span>`);
   } finally { $("#reportSend").disabled = false; }
 };
 $("#reportClose").onclick = $("#reportCancel").onclick = () => $("#reportDlg").close();

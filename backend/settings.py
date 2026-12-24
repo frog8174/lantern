@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
-from . import config, crypto, db
+from . import config, crypto, db, lang
 
 FAST_TASKS = ("translate", "outline", "suggest", "align", "query")
 
@@ -262,6 +262,8 @@ def resolve(uid: str | None = None, draft: dict | None = None, include_user: boo
     if state["provider"] == "anthropic" and not state["anthropic_api_key"]:
         if state["api_key"] and state["api_key"] != "EMPTY":
             state["anthropic_api_key"] = state["api_key"]
+
+    state["target_lang"] = state["target_lang"] or lang.browser.get() or lang.ZH_TW
 
     if state["fast_model"]:
         for t in FAST_TASKS:

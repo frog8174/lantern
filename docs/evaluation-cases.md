@@ -147,3 +147,19 @@ Wiki 頁的標題：
 | 設定頁的欄位名稱 | 4.44 | rgb(117, 112, 101) |
 
 每個畫面、每個元素的清單在 `raw/contrast-*-before.txt`。檔案裡共 38 和 20 處，扣掉 4 處量錯的（比值 1，其實看得清楚）和深色 4 處印在論文紙上的頁碼，是 34 和 12。
+
+## 10. 選了別的語言，卻寫出中文
+《Leaf only SAM》，同一段文字按「解釋」，回答語言選韓文。提示詞原本是中文的，模型就跟著寫中文。
+
+- **以前**（整份 0% 是韓文）：
+  > Mask R-CNN 與 Detectron2 的角色　白話說明 這段在交代「對照組」是誰。過去幾年葉片分割/計數挑戰（LSC/LCC）中，Mask R-CNN 這類執行个体分割（instance segmentation）的模型已被證明表現不錯 [p.1]。本文要用 Detectro……
+- **現在**：
+  > 학습된 분할 모델과의 비교 기준 **무엇을 말하는가** 잎 분할·잎 개수 세기(LSC/LCC) 과제 이미지에 여러 인스턴스 분할(instance segmentation) 모델이 적용되어 왔고, 그중 Mask R-CNN이 좋은 성능을 보인다는 선행 연구가 있다는 뜻이다. 그리고 Detectron2는 Mask R-CNN을 다양한 백본 영역 제안 네트워크(backbone r……
+
+英文也一樣。問「為什麼引用這篇」：
+- **以前**：**為何引用**：從可見的句子看，它是以「背景／佐證」的方式被引用——在 [p.2] 一句談到「image analysis problems」的敘述裡，與 [1,5,11,24]……
+- **現在**：**Why it is cited:** It appears only as part of a grouped citation, "[1,5,11,24]", attached to a sentence on p.2 that ends "...image analysis problems" [p.2]. In other words, it is cited as ……
+
+數字也讀不懂別的寫法。法文回答寫「AP50 73,9」，舊的核對把它讀成 739，在論文上找不到，就標「待查」；波斯文的「۷۳.۱」、LaTeX 的「0{,}74」也是。現在都換成同一種寫法再比，剩下被標的都是真的：頁碼標錯，或模型自己算出來的差距。
+
+原始檔：`eval/results/raw/langs/`，`before-a.json`（以前）、`english-8.json`（現在）、`numbers.json`（數字核對）。

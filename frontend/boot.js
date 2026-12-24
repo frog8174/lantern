@@ -1,3 +1,4 @@
 /* Master UI：欄位在觸控螢幕維持 14px，iOS 聚焦時不自動放大（仍可雙指縮放）https://ui.master.co/guide/installation#set-the-viewport */if (CSS.supports("-webkit-touch-callout", "none")) { const m = document.querySelector('meta[name="viewport"]'); if (m) m.content += ", maximum-scale=1"; }
 /* 畫面出來前就套用手動選的主題，避免先閃一下深色 */try { const t = localStorage.getItem("lantern.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+/* 介面語言（i18n.js）：選過的；沒選過就看瀏覽器的語言清單裡有沒有中文 */{ let ui; try { ui = localStorage.getItem("lantern.ui"); } catch {} ui ||= (navigator.languages || [navigator.language]).some((l) => /^zh/i.test(l)) ? "zh" : "en"; const h = document.documentElement; h.dataset.ui = ui; if (ui === "en") h.lang = "en"; }
 /* 網路字體另外載入，不擋畫面：連不到 Google Fonts（內網、離線）時先用電腦裡的字體 */{ const l = document.createElement("link"); l.rel = "stylesheet"; l.href = document.currentScript.dataset.fonts; document.head.append(l); }

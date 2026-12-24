@@ -22,7 +22,7 @@ body:
     attributes:
       label: 版本
       description: 登入頁右下角或管理後台標題下方的版本號。
-      placeholder: v0.5.3
+      placeholder: v0.6.0
     validations:
       required: true
   - type: dropdown

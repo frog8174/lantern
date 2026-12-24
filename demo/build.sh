@@ -6,6 +6,8 @@ mkdir -p "$1"
 for f in frontend/*; do
   [ "$f" = frontend/console ] || cp -R "$f" "$1/"
 done
-cp -R demo/demo.js demo/data.json demo/files "$1/"
+cp -R demo/demo.js demo/data.json demo/lang demo/files "$1/"
 sed 's|<script src="boot.js"|<script src="demo.js"></script>\n&|' frontend/index.html > "$1/index.html"
 grep -q 'src="demo.js"' "$1/index.html"
+# 404 頁的路徑從網站的根開始寫；GitHub Pages 多一層 /lantern/
+sed 's#="/#="/lantern/#g' frontend/404.html > "$1/404.html"

@@ -17,8 +17,8 @@ Ingress（Traefik，TLS）
 
 ## 1. 建映像
 ```bash
-docker build -t REGISTRY/lantern:0.5.3 .
-docker push REGISTRY/lantern:0.5.3
+docker build -t REGISTRY/lantern:0.6.0 .
+docker push REGISTRY/lantern:0.6.0
 ```
 目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
 

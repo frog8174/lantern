@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import auth, backup, config, crypto, db, llm, notify, settings
+from . import auth, backup, config, crypto, db, lang, llm, notify, settings
 
 router = APIRouter(prefix="/api/console", tags=["console"])
 
@@ -113,7 +113,9 @@ def _config_payload() -> dict:
         "resolved": {k: eff[k] for k in ("provider", "base_url", "model", "fast_model", "vlm_model", "vlm_base_url", "ocr_enabled",
                                          "ocr_model", "ocr_base_url", "embed_model", "embed_base_url", "rerank_model", "rerank_base_url",
                                          "align_embed_url", "align_embed_model", "context_tokens", "max_tokens", "concurrency",
-                                         "reasoning", "target_lang")},
+                                         "reasoning")}
+        | {"target_lang": raw.get("target_lang") or env_eff["target_lang"]},  # 空的＝跟著每個人的瀏覽器
+        "langs": lang.LANGS,
         "tasks": {t: eff["task_models"].get(t) or eff["model"] for t in config.TEXT_TASKS},
         "fast_tasks": settings.FAST_TASKS,
         "presets": settings.PROVIDER_PRESETS,

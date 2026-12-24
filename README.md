@@ -12,7 +12,7 @@
 
 它裝在你自己的電腦或伺服器上，要用哪一家的 AI 模型由你決定。
 
-*Lantern is a self-hosted web app for reading research papers. Upload a PDF, ask a question, and click the page number in the answer to see the source passage highlighted. The interface is in Traditional Chinese.*
+*Lantern is a self-hosted web app for reading research papers. Upload a PDF, ask a question, and click the page number in the answer to see the source passage highlighted. Answers and translations come in 23 languages; the interface is in English and Chinese.*
 
 <p align="center">
   <img src="docs/assets/shot-answer.webp" alt="右邊的回答列出準確率差距並標 p.4，左邊原文第 4 頁的表 1 亮起來" width="100%">
@@ -22,7 +22,7 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/shot-translate.webp" alt="左邊原文、右邊同一頁的中文譯文，圖表和版面位置不變"><br><b>左右對照翻譯</b><br>圖表留在原位，打開哪頁翻哪頁。選一句原文，譯文的那一句也會亮。</td>
+<td width="50%" valign="top"><img src="docs/assets/shot-translate.webp" alt="左邊原文、右邊同一頁的中文譯文，圖表和版面位置不變"><br><b>左右對照翻譯</b><br>圖表留在原位，打開哪頁翻哪頁。選一句原文，譯文的那一句也會亮。可以翻成 23 種語言。</td>
 <td width="50%" valign="top"><img src="docs/assets/shot-wiki.webp" alt="研究主題的 Wiki 頁：田間高通量表型分析"><br><b>把一組論文整理成 Wiki</b><br>每個概念一頁，說法附出處。可以自己改，改過的不會被蓋掉；也可以跨論文提問。</td>
 </tr>
 <tr>
@@ -76,7 +76,7 @@ docker compose up -d
 - 論文自己寫錯或造假，模型會照信。
 - 格子裡會換行的表格認不好；翻譯表格時會變成一行行的文字。
 - 掃描檔要另外設定 OCR 模型才讀得到字。
-- 介面只有繁體中文；回答和翻譯的語言可以改。
+- 介面只有中文和英文。回答和翻譯有 23 種語言（預設照瀏覽器），中文以外的還沒請母語的人看過。
 - 只有 qwen4 完整量過，其他服務商是照規格接的。瀏覽器只測過 Chrome。
 - 一個程式加一個 SQLite 檔，適合個人到一間實驗室：用 30 個帳號壓測過，不適合上百人。
 
@@ -119,7 +119,7 @@ uv run pytest -q
 
 後端是 FastAPI 加 SQLite，前端是原生 HTML、CSS、JavaScript，沒有建置步驟。文件：
 
-- 使用：[閱讀器](docs/reader.md)、[Wiki](docs/wiki.md)、[模型設定](docs/models.md)、[後台](docs/admin.md)
+- 使用：[閱讀器](docs/reader.md)、[語言](docs/languages.md)、[Wiki](docs/wiki.md)、[模型設定](docs/models.md)、[後台](docs/admin.md)
 - 維運：[部署](docs/deploy.md)、[備份](docs/backup.md)、[通知](docs/notify.md)、[日誌](docs/logging.md)、[逾時與排隊](docs/timeouts.md)
 - 原理：[聊天怎麼決定讀哪裡](docs/chat-rag.md)、[檢索](docs/retrieval.md)、[提示詞](docs/prompts.md)、[護欄](docs/guardrails.md)、[設計](docs/design.md)
 

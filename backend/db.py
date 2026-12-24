@@ -3,7 +3,7 @@
 資料表：
 - papers      ：論文本身（檔名、標題、解析結果 JSON）
 - chunks      ：切好的段落 + 向量（給檢索）
-- cache       ：LLM 產出的快取（摘要、自動標註、整頁翻譯），避免重複花算力
+- cache       ：LLM 產出的快取（摘要、自動標註、整頁翻譯），避免重複花算力。別種語言的存成「種類@語言」（prompts.kind）
 - annotations ：使用者的螢光筆與註解
 - messages    ：每篇論文的聊天紀錄
 - users / workspaces / workspace_papers：使用者、各自的 workspace、論文 ↔ workspace（多對多）
@@ -260,11 +260,14 @@ def list_events(days: int, user_id: str | None = None, paper_id: str | None = No
         return [dict(r) for r in c.execute(sql + " ORDER BY e.ts DESC, e.id DESC LIMIT ?", (*args, limit))]
 
 
+_KIND = "substr(kind, 1, instr(kind || '@', '@') - 1)"  # 「summary@日本語」→ summary
+
+
 def paper_stats(pid: str) -> dict:
     """論文診斷：檢索段數（有幾段有向量）、快取了哪些產出、最近 20 次模型呼叫。"""
     with conn() as c:
         chunks, embedded = c.execute("SELECT COUNT(*), COUNT(emb) FROM chunks WHERE paper_id=?", (pid,)).fetchone()
-        kinds = {r[0]: r[1] for r in c.execute("SELECT kind, COUNT(*) FROM cache WHERE paper_id=? GROUP BY kind", (pid,))}
+        kinds = {r[0]: r[1] for r in c.execute(f"SELECT {_KIND}, COUNT(DISTINCT key) FROM cache WHERE paper_id=? GROUP BY 1", (pid,))}
         usage = [dict(r) for r in c.execute("SELECT ts, task, model, cost FROM llm_usage WHERE paper_id=? "
                                             "ORDER BY ts DESC LIMIT 20", (pid,))]
     return {"chunks": chunks, "chunks_embedded": embedded, "usage": usage,
@@ -674,7 +677,7 @@ def reparsed(pid: str, meta: dict) -> None:
     """重新解析過：換掉解析出來的內容。跟舊文字、舊的參考文獻編號綁在一起的快取要丟掉；翻譯和摘要留著，重做要花錢。"""
     with conn() as c:
         c.execute("UPDATE papers SET meta=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), pid))
-        c.execute("DELETE FROM cache WHERE paper_id=? AND kind IN ('digest', 'reference', 'cite_reason')", (pid,))
+        c.execute(f"DELETE FROM cache WHERE paper_id=? AND {_KIND} IN ('digest', 'reference', 'cite_reason')", (pid,))
 
 
 def norm_title(t: str | None) -> str:
@@ -706,20 +709,20 @@ def get_paper(pid: str) -> dict | None:
     return {**dict(r), "meta": json.loads(r["meta"]), "tags": json.loads(r["tags"] or "[]")}
 
 
-def list_papers(uid: str, workspace: str | None = None) -> list[dict]:
-    # tr_done / tr_total：已有對照翻譯快取的頁數 / 總頁數（給卡片上的進度圈）
+def list_papers(uid: str, workspace: str | None = None, tr: str = "block_translation") -> list[dict]:
+    # tr_done / tr_total：已有對照翻譯快取的頁數 / 總頁數（給卡片上的進度圈）；tr＝哪種語言的翻譯（prompts.kind）
     # year / byline：有書目快取才有，否則 null
     # added：加入研究主題的時間（全部論文 = 上傳時間）
     sql = ("SELECT p.id, p.filename, p.title, p.created, p.tags, p.note, p.starred, "
            + ("w.added" if workspace else "p.created") + " AS added, "
            "json_extract(p.meta, '$.num_pages') AS tr_total, "
-           "(SELECT COUNT(*) FROM cache k WHERE k.paper_id = p.id AND k.kind = 'block_translation') AS tr_done, "
+           "(SELECT COUNT(*) FROM cache k WHERE k.paper_id = p.id AND k.kind = ?) AS tr_done, "
            "(SELECT k.value FROM cache k WHERE k.paper_id = p.id AND k.kind = 'bib') AS bib "
            "FROM papers p ")
-    args: tuple = (uid,)
+    args: tuple = (tr, uid)
     if workspace:
         sql += "JOIN workspace_papers w ON w.paper_id = p.id AND w.workspace_id = ? "
-        args = (workspace, uid)
+        args = (tr, workspace, uid)
     with conn() as c:
         # 研究主題裡依加入時間：既有論文（例如重複上傳）加進來也排最前面
         rows = c.execute(sql + "WHERE p.user_id=? ORDER BY added DESC", args).fetchall()

@@ -175,6 +175,23 @@ def test_an_edit_during_an_update_wins(client, papers, ws, monkeypatch):
     assert md.startswith("剛剛存的") and "模型寫的" not in md and "MOCK 重點" in md
 
 
+def test_our_own_headings_follow_the_reader(client, papers, ws, monkeypatch):
+    """首頁的名稱和「新加入的論文」是程式寫的，也要是讀者的語言；換過語言也只有一個標題。"""
+    a, b = papers["numeric"]["id"], papers["authoryear"]["id"]
+    db.wiki_save(ws, "mine", "T", "自己寫的", [], mine=True)
+    monkeypatch.setattr(config, "TARGET_LANG", "Deutsch")
+    monkeypatch.setattr(db, "get_system_config", lambda get=db.get_system_config: {k: v for k, v in get().items() if k != "target_lang"})
+    features._add_to_mine(ws, "mine", a, "A", "eins")
+    monkeypatch.setattr(config, "TARGET_LANG", "日本語")
+    features._add_to_mine(ws, "mine", b, "B", "二つ")
+    md = db.wiki_page(ws, "mine")["markdown"]
+    assert md.startswith("自己寫的\n\n## Neu hinzugefügte Artikel\n") and md.count("\n## ") == 1 and "eins" in md and "二つ" in md
+    with db.conn() as c:
+        c.execute("DELETE FROM wiki_pages WHERE workspace_id=? AND slug='index'", (ws,))
+    sse(client, "POST", f"/api/workspaces/{ws}/wiki/update")
+    assert db.wiki_page(ws, "index")["title"] == "ホーム"
+
+
 @pytest.fixture
 def sent(monkeypatch):
     """送給模型的訊息，全部接成一段文字。"""

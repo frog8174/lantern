@@ -28,6 +28,28 @@ def test_split_zh():
     assert _cut(t, sentalign.split_zh(t)) == ["我們提出新方法。", "效果如何？", "很好！", "其一；", "其二;", "最後一句沒有句號"]
 
 
+def _cut_tr(tr, en="One. Two. Three."):
+    return _cut(tr, sentalign.split_tr(tr, sentalign.split_en(en)))
+
+
+def test_split_translations_in_other_scripts():
+    assert _cut_tr("Das zeigt Abb. 3, z. B. bei Mais. Die Genauigkeit stieg auf 28,4 %! Warum?") == [
+        "Das zeigt Abb. 3, z. B. bei Mais.", "Die Genauigkeit stieg auf 28,4 %!", "Warum?"]
+    assert _cut_tr("Это показано на рис. 2 (см. табл. 1). Точность выросла, т. е. модель лучше.") == [
+        "Это показано на рис. 2 (см. табл. 1).", "Точность выросла, т. е. модель лучше."]
+    assert _cut_tr("ما هي النتيجة؟ ارتفعت الدقة إلى 28.4. هذا جيد.") == ["ما هي النتيجة؟", "ارتفعت الدقة إلى 28.4.", "هذا جيد."]
+    assert _cut_tr("यह एक विधि है।परिणाम अच्छे हैं। अंत") == ["यह एक विधि है।", "परिणाम अच्छे हैं।", "अंत"]
+    assert _cut_tr("手法を提案する。精度は高い。") == ["手法を提案する。", "精度は高い。"]
+
+
+def test_split_thai_follows_the_length_of_the_original():
+    """泰文沒有句號：照原文每句占多長，在最近的空白下刀；原文只有一句就不切。"""
+    tr = "กกกกกกกกกก ขขขขขขขขขขขขขขขขขขขข คคคคคคคคคค"
+    assert _cut_tr(tr, "Aaaaaaaaa. Bbbbbbbbbbbbbbbbbbbbb. Ccccccccc.") == tr.split()
+    assert _cut_tr(tr, "Only one sentence here.") == [tr]
+    assert _cut_tr("ไม่มีช่องว่าง", "One. Two. Three.") == ["ไม่มีช่องว่าง"]
+
+
 def _sim_from(table):
     """table[(i0,i1,j0,j1)] = 餘弦；沒列的當成不相干（0.1）。"""
     return lambda i0, i1, j0, j1: table.get((i0, i1, j0, j1), 0.1)

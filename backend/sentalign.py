@@ -17,6 +17,10 @@ _ABBR = {"e.g", "i.e", "al", "fig", "figs", "eq", "eqs", "no", "nos", "vs", "cf"
          "tab", "approx", "resp", "dr", "mr", "ms", "prof", "vol", "pp", "ch", "app", "ca", "st"}
 _EN_END = re.compile(r"[.?!][\"'”’)\]]*(?=\s+|$)")
 _ZH_END = re.compile(r"[。！？；][」』”’）)]*|[;!?](?=\s|$)")
+# 其他語言：天城文、孟加拉文、阿拉伯文有自己的句號和問號，後面不一定空白
+_ANY_END = re.compile(r"[।॥؟۔][\"'”’»)\]]*|[.?!…][\"'”’»“)\]]*(?=\s|$)")
+_ABBR_ANY = _ABBR | set("abb bzw bspw ca d.h gl inkl nr usw vgl z.b u.a z.t aprox cap ec ej núm pág págs p.ej éq env réf réfs p.ex chap ecc es cfr eqs bijv enz o.a d.w.z "
+                        "np itp itd rys tj tzn por m.in wg рис табл см др стр т.е т.д т.п напр ур гл мал див п bkz örn vb şek dll dsb dkk hlm gbr tph".split())
 
 
 def _spans(text: str, cuts: list[int]) -> list[tuple[int, int]]:
@@ -34,12 +38,12 @@ def _spans(text: str, cuts: list[int]) -> list[tuple[int, int]]:
     return out
 
 
-def split_en(text: str) -> list[tuple[int, int]]:
+def split_en(text: str, end: re.Pattern = _EN_END, abbr: set[str] = _ABBR) -> list[tuple[int, int]]:
     cuts = []
-    for m in _EN_END.finditer(text):
+    for m in end.finditer(text):
         word = re.search(r"(\S+)$", text[: m.start()])
-        w = word.group(1).lower().lstrip("([\"'") if word else ""
-        if m.group()[0] == "." and (w in _ABBR or w.endswith(("e.g", "i.e")) or (len(w) == 1 and w.isalpha())):
+        w = word.group(1).lower().lstrip("([\"'„«") if word else ""
+        if m.group()[0] == "." and (w in abbr or w.endswith(("e.g", "i.e")) or (len(w) == 1 and w.isalpha())):
             continue  # e.g. / et al. / Fig. / 名字縮寫 "J."
         nxt = text[m.end():].lstrip()[:1]
         if nxt and nxt.islower():
@@ -50,6 +54,20 @@ def split_en(text: str) -> list[tuple[int, int]]:
 
 def split_zh(text: str) -> list[tuple[int, int]]:
     return _spans(text, [m.end() for m in _ZH_END.finditer(text)])
+
+
+def split_tr(text: str, en: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """譯文切句，en 是原文切好的句子。中文、日文看「。」，其他語言和英文一樣看句點。
+    泰文沒有句號：照原文每句的長度比例，在最近的空白下刀。"""
+    out = split_zh(text) if "。" in text else split_en(text, _ANY_END, _ABBR_ANY)
+    if 2 * len(out) > len(en) or len(en) < 2:
+        return out
+    gaps, cuts = [m.end() for m in re.finditer(r"\s+", text)], []
+    for _, e in en[:-1]:
+        at = min(gaps, key=lambda g: abs(g - len(text) * e / en[-1][1]), default=0)
+        if at > (cuts[-1] if cuts else 0):
+            cuts.append(at)
+    return _spans(text, cuts)
 
 
 # 1-1、1-2、2-1、1-0、0-1；合併的分數乘上涵蓋句數，才不會老是拆成 1-1 加跳過
@@ -96,13 +114,18 @@ async def _embed(texts: list[str]) -> np.ndarray:
     return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
 
 
+def _clip(s: str) -> str:
+    """LaBSE 最多 256 token：英文、俄文約 4 字元一個，中日文一字一個，其他文字在中間。"""
+    wide = sum(c > "\u2e7f" for c in s)
+    return s[:250 if wide > .3 * len(s) else 800 if sum(c < "\u0530" for c in s) > .7 * len(s) else 450]
+
+
 async def page_map(blocks: list[dict]) -> dict[str, list[dict]]:
     """整頁一次送 embedding，逐區塊配對。回傳 {區塊序號: [{"en": [s,e], "zh": [s,e], "score"}]}。"""
-    todo = [(k, split_en(b["text"]), split_zh(b["tr"])) for k, b in enumerate(blocks) if b.get("tr")]
+    todo = [(k, en := split_en(b["text"]), split_tr(b["tr"], en)) for k, b in enumerate(blocks) if b.get("tr")]
     texts = []
     for k, en, zh in todo:
-        # LaBSE 最多 256 token：英文約 4 字元一 token，中文約 1 字一 token
-        texts += [blocks[k]["text"][s:e][:800] for s, e in en] + [blocks[k]["tr"][s:e][:250] for s, e in zh]
+        texts += [_clip(blocks[k]["text"][s:e]) for s, e in en] + [_clip(blocks[k]["tr"][s:e]) for s, e in zh]
     if not texts:
         return {}
     vecs, at, out = await _embed(texts), 0, {}

@@ -10,6 +10,7 @@
   --sans: "Geist", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; --mono: "Geist Mono", "Noto Sans TC", ui-monospace, monospace;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
+html[data-ui="en"]:not([data-ready]) body { visibility: hidden; }  /* 換好字才出現 */
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
   color-scheme: light;
   --rail: #e9ecef; --bg: #f6f7f8; --s1: #fff; --s2: #e9edf0;

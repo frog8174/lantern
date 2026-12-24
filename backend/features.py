@@ -16,7 +16,7 @@ from typing import AsyncIterator
 
 import httpx
 
-from . import config, crypto, db, llm, prompts, reading, retrieval
+from . import config, crypto, db, lang, llm, prompts, reading, retrieval
 from .pdf_parse import find_text_rects
 
 
@@ -194,7 +194,8 @@ def _fence(paper: dict, text: str) -> str:
     """把論文內容圈起來，模型才分得出哪些是要求、哪些是內文。代碼由伺服器的密鑰算出來：
     寫論文的人猜不到；同一篇每次一樣，模型服務的快取才用得上。"""
     tag = "資料-" + hmac.new(crypto.session_secret().encode(), paper["id"].encode(), "sha256").hexdigest()[:8]
-    text = re.sub(r"</?資料-[^<>\n]*>?", "", text)  # 內文裡假的標籤：翻譯時會害模型漏掉前半頁（實測 7/8）
+    # 內文裡假的標籤：翻譯時會害模型漏掉前半頁（實測 7/8）。data- 是英文提示詞的寫法（english.py）
+    text = re.sub(r"</?資料-[^<>\n]*>?|</?data-[0-9a-f]{8}>?", "", text)
     return f"<{tag}>\n{text}\n</{tag}>"
 
 
@@ -255,13 +256,26 @@ async def new_context(paper: dict, history: list[dict], question: str, page: int
 
 LOOKS = 2  # 附的小節不夠時，最多再找幾次
 # 「@」剛好是最後一個字時，還不知道是不是指令。模型偶爾漏寫「找」：一行開頭的「@ 幾個字」也算，但 BibTeX 和程式碼（@article{、@dataclass）不算
-_MORE = re.compile(r"@(?:\Z|找\s*[:：]?\s*([^\n]*))|(?<=\n)@(?![\w.]*[{(\n])([^\n]+)")
+_MORE = re.compile(r"@(?:\Z|(?:找|find\b)\s*[:：]?\s*([^\n]*))|(?<=\n)@(?![\w.]*[{(\n])([^\n]+)")
 _NO_MORE = "\n（已經找過了，沒有更多相關小節。用現有內容回答；真的沒有，就說讀過的小節沒有提到。這次不要再寫 @找。）"
 _GO_ON = "（系統已經補上相關小節。接著寫還沒答完的部分，不要重複已經寫過的。）"
-_STOP = re.compile(r"[。！？\n]|(?<!\d)[.!?]\s")  # 「4. 」是編號，不是句尾
+_STOP = re.compile(r"[。！？।॥؟۔\n]|(?<!\d)[.!?]\s")  # 「4. 」是編號，不是句尾
 _ABSENT = re.compile(r"(?:[沒没]有?|未)(?:有|能|曾|明確|明确|直接|具體|具体|進一步|进一步|特別|特别)*"
                      r"(?:提到|提及|說明|说明|交代|給出|给出|寫到|写到|寫明|写明|記載|记载|報告|报告)"
-                     r"|\bnot (?:mention|report|specif|stat)", re.I)
+                     r"|\bnot (?:mention|report|specif|stat|provid|includ|describ)"
+                     # 其他語言：照模型實際的寫法整理的（22 種語言各問三題，docs/languages.md）
+                     r"|触れ[^。]{0,8}(?:ない|ません)|(?:言及|記載|記述|説明|報告)[^。]{0,12}(?:ない|ません|ありません|なし)"
+                     r"|(?:언급|명시|보고|기재|설명|정보)[^.\n]{0,14}(?:없|않)"
+                     r"|\bn(?:o|on|ão) (?:se |è |sono |viene |vengono |é |são |está |están )?(?:\*\*)?(?:menc|menz|espec|specif|inform|report|relat|indic|proporc|fornisc|conti?en|describ|descriv|descrev)"
+                     r"|\bn(?:e |['’])[\w ]{0,14}(?:mention|précis|indiqu|rapport|contien|fourni)[\w ]*(?:pas|aucun)|n['’]est pas (?:mention|précis|indiqu)"
+                     r"|\b(?:erwähn|enthal|nenn|lief)\w* (?:\*\*)?(?:kein|nicht)|\bnicht (?:erwähn|genannt|angegeb|beschrieb|berichtet)"
+                     r"|\b(?:niet|geen)\b[^.\n]{0,40}(?:vermeld|genoemd|beschreven|informatie)|\bvermeld\w* (?:\*\*)?(?:geen|niet)"
+                     r"|\bnie (?:wspom|poda|zawier|mention|okreś|opis)|\bbrak (?:informacji|wzmianki)|żadnej wzmianki"
+                     r"|\bне (?:упом|указ|сообщ|привод|содерж|опис|згад|зазнач|вказ|навед|міст)|\bнет (?:упомин|информац|сведен|данн)|\bнема[єе]? (?:згад|інформац)"
+                     r"|(?:bilgi|söz|bahis)[^.\n]{0,24}(?:veril|edil)m(?:e[mdzy]|iyor)|(?:belirtil|bahsedil|veril)m(?:e[mdzy]|iyor)|yer alm(?:a[mdzy]|ıyor)"
+                     r"|(?:لا|لم) (?:ت|ي)ذكر|لا توجد (?:أي )?(?:معلومات|إشارة)|غير مذكور|اشاره[\u200c ]?(?:ای)?[^.\n]{0,120}(?:نشده|نمی)|ذکر نشده"
+                     r"|(?:אינ\w*|לא|אין) (?:מוזכר|מזכיר|מצוין|צוין)|उल्लेख (?:नहीं|नही)|(?:जानकारी|उल्लेख)[^।\n]{0,20}नहीं|উল্লেখ (?:করা হয়নি|নেই)|কোনো (?:তথ্য|উল্লেখ)"
+                     r"|\btidak (?:menyebut|disebut|dilapor|dijelas|mencantum|ada\*{0,2} (?:informasi|keterangan))|không (?:đề cập|nêu|nhắc|có (?:bất kỳ )?thông tin)|ไม่(?:ได้|มี)?(?:การ)?(?:กล่าวถึง|ระบุ)", re.I)
 
 
 def _gate(text: str, done: bool) -> tuple[str, str, str]:
@@ -276,10 +290,10 @@ def _gate(text: str, done: bool) -> tuple[str, str, str]:
 
 async def _missing(paper: dict, question: str, absent: str) -> str:
     """說沒提到的是什麼：只拿缺的那部分去找。整題一起找，會一直找到已經讀過的地方。"""
-    lang = "中文（用論文的字體）" if reading.is_zh(paper) else "英文"
+    qlang = "中文（用論文的字體）" if reading.is_zh(paper) else "英文"
     try:
         return await llm.complete([
-            {"role": "system", "content": prompts.system("keywords", qlang=lang)},
+            {"role": "system", "content": prompts.system("keywords", qlang=qlang)},
             {"role": "user", "content": f"問題：{question}\n\n回答裡說沒提到的那句：「{absent.strip()}」"}],
             task="query", max_tokens=60, temperature=0.0) or question
     except Exception as e:
@@ -343,7 +357,7 @@ async def chat_stream(paper: dict, history: list[dict], question: str, page: int
             said += "\n\n"
             yield "\n\n"
         if not left:  # 說了不能再找還是要找
-            yield "讀過的小節沒有提到這部分。"
+            yield lang.NOT_FOUND.get(lang.code(llm.current_cfg()["target_lang"])) or lang.NOT_FOUND["en"]
             return
         left -= 1
         more = await reading.look(paper, query, "\n".join([ctx, *(m["content"] for m in base[1:])]),
@@ -360,6 +374,11 @@ async def chat_stream(paper: dict, history: list[dict], question: str, page: int
             msgs[-1]["content"] += _NO_MORE
 
 
+def _ready() -> str:
+    """對話開頭假裝模型應了一聲。用中文寫的話，其他語言的回答會被帶成中文。"""
+    return "好的，請問。" if lang.chinese(llm.current_cfg()["target_lang"]) else "OK."
+
+
 async def chat_messages(paper: dict, history: list[dict], question: str, page: int | None,
                         strategy: str | None = None) -> tuple[list, str]:
     """history 每則 user 訊息帶著當時附的 ctx；回傳 (要送的訊息, 這題的 ctx)。
@@ -369,7 +388,7 @@ async def chat_messages(paper: dict, history: list[dict], question: str, page: i
     keep = set(asked[-KEEP:])
     msgs = [{"role": "system", "content": prompts.system("chat")},
             {"role": "user", "content": _fence(paper, _header(paper)) + "\n\n（接下來每個問題會附上相關內容）"},
-            {"role": "assistant", "content": "好的，請問。"}]
+            {"role": "assistant", "content": _ready()}]
     msgs += [{"role": m["role"], "content": _turn(paper, m.get("ctx") or "", m["content"]) if i in keep else m["content"]}
              for i, m in enumerate(history)]
     msgs.append({"role": "user", "content": _turn(paper, ctx, question)})
@@ -383,7 +402,8 @@ PART = 12_000  # 逐章摘要時，一份大約這麼多 token
 async def _digest(paper: dict) -> str:
     """太長、一次讀不好的論文：從頭到尾分份摘要，每個重點帶頁碼。做一次就存起來，摘要、Wiki、問整篇的問題共用。
     shortcut: 重點全部接在一起；上下文只有 8k 的模型讀上百頁的論文可能還是放不下，遇到時再多摘要一層"""
-    cached = db.cache_get(paper["id"], "digest")
+    kind = prompts.kind("digest")
+    cached = db.cache_get(paper["id"], kind)
     if cached:
         return cached
     limit, groups, size = min(PART, _room() // 2), [[]], 0
@@ -405,7 +425,7 @@ async def _digest(paper: dict) -> str:
             raise RuntimeError("模型沒有給出回答，請再試一次")  # 不能把缺一塊的重點存起來
         return f"【{reading.label(group[0])} 起】\n{text.strip()}"
     out = "\n\n".join(await asyncio.gather(*(one(g) for g in groups if g)))
-    db.cache_set(paper["id"], "digest", out)
+    db.cache_set(paper["id"], kind, out)
     return out
 
 
@@ -465,7 +485,7 @@ def _wiki_slug(s: str) -> str:
 
 async def _wiki_source(paper: dict) -> str:
     """論文取材：有快取的摘要就用（短又精），沒有就取全文或逐章重點。"""
-    summary = db.cache_get(paper["id"], "summary")
+    summary = db.cache_get(paper["id"], prompts.kind("summary"))
     return f"論文 id：{paper['id']}\n" + _fence(paper, _header(paper) + "\n\n" + (f"摘要筆記：\n{summary}" if summary else await _paper_body(paper)))
 
 
@@ -500,7 +520,8 @@ def _add_to_mine(wid: str, slug: str, pid: str, name: str, note: str) -> None:
     page = db.wiki_page(wid, slug)
     if not page or pid in page["sources"] or not note.strip():  # 頁面剛被刪掉，或上次中斷前已經補過
         return
-    head = "" if "\n## 新加入的論文\n" in page["markdown"] else "\n\n## 新加入的論文"
+    had = any(f"\n## {h}\n" in page["markdown"] for _, h in lang.WIKI.values())  # 換過語言的話，標題可能是別種
+    head = "" if had else f"\n\n## {lang.wiki(llm.current_cfg()['target_lang'])[1]}"
     md = f"{page['markdown'].rstrip()}{head}\n\n**{name}**\n\n{note.strip()}\n"
     if not db.wiki_save(wid, slug, page["title"], md, sorted({*page["sources"], pid}), mine=bool(page["edited"]), base=page["updated"]):
         _add_to_mine(wid, slug, pid, name, note)  # 剛好又被存了一次：拿最新的再補
@@ -546,7 +567,7 @@ async def update_wiki(wid: str) -> AsyncIterator[dict]:
     sources = sorted({s for p in pages for s in p["sources"]})
     home = db.wiki_page(wid, "index")
     if not (home and home["edited"]):
-        db.wiki_save(wid, "index", home["title"] if home else "首頁", await _wiki_index(pages), sources, base=home and home["updated"])
+        db.wiki_save(wid, "index", home["title"] if home else lang.wiki(llm.current_cfg()["target_lang"])[0], await _wiki_index(pages), sources, base=home and home["updated"])
     yield {"msg": "Wiki 已更新", "done": total, "total": total}
 
 
@@ -590,7 +611,7 @@ async def wiki_ask_messages(wid: str, history: list[dict], question: str, only: 
     context = f"Wiki 頁面：\n\n{wiki}\n\n原文段落（引用時照前面的標記寫）：\n\n" + ("\n\n".join(excerpts) or "（無）")
     msgs = [{"role": "system", "content": prompts.system("wiki_ask")},
             {"role": "user", "content": f"以下是 wiki 內容，之後的問題都以此為準：\n\n{_fence(_WIKI, context)}"},
-            {"role": "assistant", "content": "好的，我已讀完，請問。"}]
+            {"role": "assistant", "content": _ready()}]
     if only:
         names = _fence(_WIKI, "\n".join(f"- {x['meta']['title'] or x['filename']}" for pid in only if (x := db.get_paper(pid))))
         question = f"（這一題只看這幾篇論文，不要提其他論文：\n{names}\n）\n{question}"

@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import Cookie, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from . import config, db, llm
+from . import config, db, lang, llm
 
 USAGE_COLS = [
     "time", "user", "user_id", "paper_id", "paper_title", "task", "model",
@@ -21,7 +21,7 @@ USAGE_COLS = [
 
 
 async def current_user(request: Request, uid: str | None = Cookie(None)) -> str:
-    """依 AUTH_MODE 解析目前登入使用者，並設定 llm.usage_ctx。"""
+    """依 AUTH_MODE 解析目前登入使用者，並設定 llm.usage_ctx、lang.browser。"""
     mode = config.AUTH_MODE
     if mode == "local":
         db.ensure_local_user(config.LOCAL_USER_ID, config.LOCAL_USER_NAME)
@@ -31,6 +31,7 @@ async def current_user(request: Request, uid: str | None = Cookie(None)) -> str:
     if not uid or not db.get_user(uid):
         raise HTTPException(401, "not logged in")
     llm.usage_ctx.set((uid, None))
+    lang.browser.set(lang.from_header(request.headers.get("accept-language", "")))
     return uid
 
 

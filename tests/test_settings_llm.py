@@ -78,7 +78,7 @@ def test_settings_three_layer_override_and_fast_model(client):
         token = llm.usage_ctx.set(("alice", None))
         try:
             msgs = features.translate_messages({"id": "t", "meta": {"title": "T"}}, "Hello")
-            assert "日本語" in msgs[0]["content"]
+            assert "into Japanese" in msgs[0]["content"]  # 中文以外用英文提示詞（english.py）
             assert "繁體" not in msgs[0]["content"]  # 目標不是中文，就不要談繁簡
             big_paper = {"meta": {"pages": ["a" * 30000]}}
             assert features.full_text_fits(big_paper) is True  # 10000 tokens < 32000 * 0.6

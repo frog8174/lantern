@@ -37,8 +37,8 @@ def test_note_draft(papers, client, monkeypatch):
     pid = papers["numeric"]["id"]
     with monkeypatch.context() as m:  # 其他測試可能已在這篇畫過標註
         m.setattr(db, "list_annotations", lambda pid: [])
-        text, _, err = sse(client, "POST", f"/api/papers/{pid}/note/draft")
-    assert err is None and "還沒有標註" in text  # 沒素材不打模型
+        r = client.post(f"/api/papers/{pid}/note/draft")
+    assert r.status_code == 400 and "還沒有標註" in r.json()["detail"]  # 沒素材不打模型
     a = client.post(f"/api/papers/{pid}/annotations",
                     json={"page": 0, "rects": [[0, 0, .1, .1]], "text": "lantern encoder", "comment": "這是重點"}).json()
     fake_api.calls.clear()
