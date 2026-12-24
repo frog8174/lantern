@@ -2,6 +2,12 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版號依 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [未發布]
+
+### 展示頁
+- 不再需要 Service Worker。iPhone 上 LINE、Facebook、Threads 內建的瀏覽器沒有它，從那裡點開以前只會看到「請改用 Safari 或 Chrome」。
+- 第一次打開，看到論文的時間從 6.7 秒縮到 3.5 秒（模擬 10 Mbps 的網路）：不用載入兩次，也不用等整份 PDF 下載完。
+
 ## [0.6.1] - 2026-12-24
 
 ### 從 0.6.0 升級

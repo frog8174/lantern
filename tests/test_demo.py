@@ -1,6 +1,8 @@
 """展示頁的資料會公開：不能有私人內容，用到的檔案要都在，每種語言都要有一整套。"""
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ DEMO = Path(__file__).parent.parent / "demo"
 COMMON = json.loads((DEMO / "data.json").read_text(encoding="utf-8"))
 LANGS = json.loads(COMMON["GET /api/me/llm"]["body"])["langs"]
 HAN = re.compile("[\u3400-\u9fff]")
+said = lambda body: "".join(json.loads(x[6:]).get("t", "") for x in body.split("\n\n") if x.startswith("data: {"))  # noqa: E731
 
 
 def test_recording_is_safe_and_complete():
@@ -24,7 +27,6 @@ def test_recording_is_safe_and_complete():
 @pytest.mark.parametrize("code", LANGS)
 def test_every_language_has_answers_a_summary_and_translations(code):
     data = COMMON | json.loads((DEMO / "lang" / f"{code}.json").read_text(encoding="utf-8"))
-    said = lambda body: "".join(json.loads(x[6:]).get("t", "") for x in body.split("\n\n") if x.startswith("data: {"))  # noqa: E731
     chats = {json.loads(k.split(" ", 2)[2])["question"]: said(v["body"]) for k, v in data.items() if k.startswith("POST") and "/chat " in k}
     assert chats.keys() == set(json.loads(next(v for k, v in data.items() if k.endswith("/suggestions"))["body"])) and len(chats) == 3
     out = [*chats.values(), said(next(v for k, v in data.items() if k.endswith("/summary"))["body"])]
@@ -38,6 +40,42 @@ def test_every_language_has_answers_a_summary_and_translations(code):
         assert len(done) > 3 and not [b["text"][:40] for i, b in enumerate(first["blocks"]) if i not in done and len(b["text"]) > 60]  # 沒有漏掉的段落
     if code not in ("zh-TW", "ja"):
         assert not any(HAN.search(t) for t in (*out, *pages.values()))
+
+
+# 只給 demo.js 開頭那段要用的東西。沒有 Service Worker、Cache，也沒有 localStorage；/api/ 的請求漏接就會讀不到檔案而失敗
+PAGE = r"""
+const fs = require("fs"), on = {}, asked = [], soon = setImmediate, Req = Request;
+Object.defineProperty(globalThis, "navigator", { value: { languages: ["zh-TW"] } });
+Object.assign(globalThis, {
+  window: globalThis, location: new URL("https://x.github.io/lantern/?lang=ja&fbclid=1"), history: { replaceState: (a, b, u) => { location = new URL(u, location); } },
+  addEventListener: (name, f) => { on[name] = f; }, setTimeout: (f) => soon(f), Request: class extends Req { constructor(u, o) { super(new URL(u, location), o); } },
+  fetch: async (f, o) => { asked.push([f, o.headers?.get?.("range")]); return new Response(fs.readFileSync(f)); },
+});
+(0, eval)(fs.readFileSync("demo.js", "utf8"));
+(async () => {
+  const P = "/api/papers/ea7437443423", get = async (u) => (await fetch(u)).json(), out = { url: location.href, lang: (await get("/api/me/llm")).target_lang };
+  [out.question] = await get(`${P}/suggestions`);
+  const ask = (signal) => fetch(`${P}/chat`, { method: "POST", body: JSON.stringify({ question: out.question, page: 0 }), signal });
+  out.chat = await (await ask()).text();
+  const stop = new AbortController(), reader = (await ask(stop.signal)).body.getReader(); await reader.read(); stop.abort(); out.stop = await reader.read().catch((e) => e.name);
+  const img = { tagName: "IMG", src: `https://x.github.io${P}/thumb.png?big=1` }; await on.error({ target: img }); out.img = img.src;
+  await fetch(`${P}/pdf`, { headers: { Range: "bytes=0-9" } }); out.pdf = asked.at(-1);
+  await fetch("/api/me/llm", { method: "PUT", body: JSON.stringify({ target_lang: "Deutsch" }) }); out.picked = (await get("/api/me/llm")).target_lang;
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="要有 node")
+def test_the_page_answers_by_itself():
+    """iPhone 上 LINE、Facebook、Threads 內建的瀏覽器沒有 Service Worker，展示頁不能靠它。"""
+    out = json.loads(subprocess.run(["node", "-e", PAGE], cwd=DEMO, capture_output=True, encoding="utf-8", check=True, timeout=60).stdout)
+    ja = json.loads((DEMO / "lang" / "ja.json").read_text(encoding="utf-8"))
+    assert out["url"] == "https://x.github.io/lantern/" and out["lang"] == LANGS["ja"] and out["picked"] == LANGS["de"]
+    assert said(out["chat"]) == said(next(v["body"] for k, v in ja.items() if "/chat " in k and out["question"] in k)) and out["chat"].endswith("[DONE]\n\n")
+    assert out["stop"] == "AbortError"
+    assert (DEMO / out["img"]).exists()
+    assert out["pdf"] == ["files/ea7437443423-pdf.pdf", "bytes=0-9"]
 
 
 def test_index_still_has_the_line_build_sh_looks_for():
