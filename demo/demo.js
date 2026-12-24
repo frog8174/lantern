@@ -7,6 +7,11 @@ const HOME = "https://github.com/frog8174/lantern", PAPER = "ea7437443423";
   /** 每份資料只抓一次；沒抓到的不留著，按「再試一次」才有用。 */
   const load = (f) => (got[f] ||= real(f, { cache: "no-cache" }).then((r) => r.json()).catch((e) => { delete got[f]; throw e; }));
   const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json" } });
+  /** PDF 分成三十幾個小段，少一段就有一頁畫不出來：整段收完才算數，失敗再試兩次。 */
+  const part = async (f, req, left = 2) => {
+    try { const r = await real(f, req); if (!r.ok) throw r.status; return new Response(await r.arrayBuffer(), r); }
+    catch (e) { if (!left || req.signal.aborted) throw e; await nap(500); return part(f, req, left - 1); }
+  };
   /** 照原本的樣子一小段一小段送；按「停止」就斷掉，和真的連線一樣。 */
   const play = (events, ms, signal) => new Response(new ReadableStream({ async start(c) {
     const stop = () => c.error(new DOMException("", "AbortError"));
@@ -41,7 +46,7 @@ const HOME = "https://github.com/frog8174/lantern", PAPER = "ea7437443423";
     const data = { ...common, ...await load(`lang/${language(me.langs)[0]}.json`) };
     const chat = m === "POST" && url.pathname.endsWith("/chat"), ask = chat && JSON.parse(body).question.trim();
     const hit = data[body ? `${at} ${body}` : at] || (chat && Object.entries(data).find(([k]) => k.startsWith(at + " ") && JSON.parse(k.slice(at.length + 1)).question === ask)?.[1]);
-    if (hit?.file) return real(hit.file, req);  // 連同「只要這一段」的標頭一起轉過去：手機不用等整份 PDF 下載完
+    if (hit?.file) return (req.headers.has("Range") ? part : real)(hit.file, req);  // 連同「只要這一段」的標頭一起轉過去
     if (hit && /event-stream/.test(hit.type)) { const write = chat || /\/summary$/.test(url.pathname); if (write) await nap(700); return write ? play(small(events(hit.body)), 22, req.signal) : play(events(hit.body), 30, req.signal); }
     if (hit) return new Response(hit.body, { status: hit.status, headers: { "Content-Type": hit.type } });
     if (chat) return play([JSON.stringify({ error: "展示頁只有錄好的問題" }), "[DONE]"], 0, req.signal);
@@ -83,6 +88,9 @@ addEventListener("DOMContentLoaded", () => {
     for (const x of left) { const b = document.createElement("button"); b.className = "chip"; speak(b, x); b.textContent = x; b.onclick = () => sendChat(x); out.lastElementChild.append(b); }
     out.lastElementChild.scrollIntoView({ block: "end" });
   }
+  // 先抓看得到的那一頁。pdf.js 預設同時抓整份，Chrome 會讓小段排在整份後面，等於全部下載完才看得到第一頁
+  const { getDocument } = pdfjsLib;
+  pdfjsLib = { ...pdfjsLib, getDocument: (o) => getDocument({ ...o, disableStream: true, rangeChunkSize: 131072 }) };
   const ask = sendChat, pick = pickLang;
   sendChat = async (q) => { await ask(q); await offer(); };
   pickLang = async (name) => { await pick(name); await offer(); };

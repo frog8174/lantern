@@ -42,14 +42,15 @@ def test_every_language_has_answers_a_summary_and_translations(code):
         assert not any(HAN.search(t) for t in (*out, *pages.values()))
 
 
-# 只給 demo.js 開頭那段要用的東西。沒有 Service Worker、Cache，也沒有 localStorage；/api/ 的請求漏接就會讀不到檔案而失敗
+# 只給 demo.js 要用的東西。沒有 Service Worker、Cache，也沒有 localStorage；/api/ 的請求漏接就會讀不到檔案而失敗
 PAGE = r"""
 const fs = require("fs"), on = {}, asked = [], soon = setImmediate, Req = Request;
 Object.defineProperty(globalThis, "navigator", { value: { languages: ["zh-TW"] } });
 Object.assign(globalThis, {
   window: globalThis, location: new URL("https://x.github.io/lantern/?lang=ja&fbclid=1"), history: { replaceState: (a, b, u) => { location = new URL(u, location); } },
   addEventListener: (name, f) => { on[name] = f; }, setTimeout: (f) => soon(f), Request: class extends Req { constructor(u, o) { super(new URL(u, location), o); } },
-  fetch: async (f, o) => { asked.push([f, o.headers?.get?.("range")]); return new Response(fs.readFileSync(f)); },
+  UI: "zh", sendChat() {}, pickLang() {}, pdfjsLib: { getDocument: (o) => o }, document: { head: { insertAdjacentHTML() {} }, body: { insertAdjacentHTML() {} } },
+  fetch: async (f, o) => { const part = o.headers?.get?.("range"); asked.push([f, part]); return part && asked.filter((x) => x[1]).length < 3 ? new Response("", { status: 503 }) : new Response(fs.readFileSync(f)); },  // 小段前兩次都失敗
 });
 (0, eval)(fs.readFileSync("demo.js", "utf8"));
 (async () => {
@@ -59,7 +60,8 @@ Object.assign(globalThis, {
   out.chat = await (await ask()).text();
   const stop = new AbortController(), reader = (await ask(stop.signal)).body.getReader(); await reader.read(); stop.abort(); out.stop = await reader.read().catch((e) => e.name);
   const img = { tagName: "IMG", src: `https://x.github.io${P}/thumb.png?big=1` }; await on.error({ target: img }); out.img = img.src;
-  await fetch(`${P}/pdf`, { headers: { Range: "bytes=0-9" } }); out.pdf = asked.at(-1);
+  out.got = (await (await fetch(`${P}/pdf`, { headers: { Range: "bytes=0-9" } })).arrayBuffer()).byteLength; out.pdf = asked.at(-1);
+  on.DOMContentLoaded(); out.open = pdfjsLib.getDocument({ url: "x" });
   await fetch("/api/me/llm", { method: "PUT", body: JSON.stringify({ target_lang: "Deutsch" }) }); out.picked = (await get("/api/me/llm")).target_lang;
   console.log(JSON.stringify(out));
 })();
@@ -75,7 +77,8 @@ def test_the_page_answers_by_itself():
     assert said(out["chat"]) == said(next(v["body"] for k, v in ja.items() if "/chat " in k and out["question"] in k)) and out["chat"].endswith("[DONE]\n\n")
     assert out["stop"] == "AbortError"
     assert (DEMO / out["img"]).exists()
-    assert out["pdf"] == ["files/ea7437443423-pdf.pdf", "bytes=0-9"]
+    assert out["pdf"] == ["files/ea7437443423-pdf.pdf", "bytes=0-9"] and out["got"] == (DEMO / out["pdf"][0]).stat().st_size
+    assert out["open"]["url"] == "x" and out["open"]["disableStream"]  # 不然 Chrome 要等整份 PDF 下載完才畫得出第一頁
 
 
 def test_index_still_has_the_line_build_sh_looks_for():
