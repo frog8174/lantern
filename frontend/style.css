@@ -163,7 +163,7 @@ body[data-view="reader"] .brand { display: none; }
   white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .brand .logo { width: 24px; height: 24px; flex: none; }
 /* 閱讀頁頂列：← 研究主題、論文標題（單行省略）、閱讀模式、兩個工具 */
-.title { flex: 1 1 240px; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
+.title { flex: 1 1 120px; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
   font-family: var(--font-head); font-size: 16px; font-weight: 600; line-height: 1.3; }
 .backlink { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); max-width: 18ch; padding: 0 8px 0 2px;
   border: none; background: none; color: var(--ink-2); white-space: nowrap; }
@@ -173,11 +173,14 @@ body[data-view="reader"] .brand { display: none; }
 .tools { display: flex; gap: 4px 6px; align-items: center; flex-wrap: wrap; }
 /* 主題鈕：每個畫面右上角，低調的日月圖示 */
 .themebtn { min-width: var(--tap); min-height: var(--tap); justify-content: center; }
-/* 介面語言：和主題鈕同一組 */
-.uibtn { min-width: var(--tap); min-height: var(--tap); justify-content: center; font-size: 14px; font-weight: 500; }
-.uibtn + .themebtn { margin-left: -12px; }
-body[data-view="login"] .uibtn { margin-left: auto; }
-#trLang { max-width: 136px; field-sizing: content; text-overflow: ellipsis; }
+/* 語言：全站只有這一顆，在右上角。語言排兩欄，23 種也看得完 */
+.langbox { margin-left: auto; }
+.langbox > summary { gap: 6px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
+.langbox > .menu { width: 300px; padding: 12px; gap: 8px; } .mnu.langbox > .menu b { max-width: none; padding: 0 8px; font-size: 14px; color: var(--ink-2); }
+.langui { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--rule); } .langui:has(+ [hidden]) { padding: 0; border: 0; }
+.langui .seg button { min-height: 30px; padding: 0 12px; justify-content: center; } .langui .seg [aria-pressed="true"] { background: var(--leaf); }
+#langList { display: grid; grid-template-columns: 1fr 1fr; max-height: min(70vh, 480px); overflow-y: auto; } #langList button { min-height: 36px; border-radius: var(--radius-sm); }
+#langList [aria-pressed="true"] { background: var(--leaf); font-weight: 600; }
 #toggleLib { display: none; }
 button.tool { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-color: transparent; background: none; color: var(--ink-2); }
 button.tool:hover { color: var(--ink); background: var(--leaf); }
@@ -406,7 +409,7 @@ body.ro :is(#chatForm, #chatClear, #btnHighlight, .tabs [data-tab="notebook"], #
 #night, .ridge { display: none; }
 body.night[data-view="reader"] { --desk: #171513; --panel: #1F1C19; --leaf: #2A2622; color-scheme: dark; }
 .night[data-view="reader"] :is(#night, .ridge) { display: block; } .night[data-view="reader"] .rail { display: none; }
-.night[data-view="reader"] :is(.tools > :not(#btnNight), .userbox, .themebtn, .title, .backlink) { opacity: .5; transition: opacity .18s var(--ease); }
+.night[data-view="reader"] :is(.tools > :not(#btnNight), .langbox, .userbox, .themebtn, .title, .backlink) { opacity: .5; transition: opacity .18s var(--ease); }
 .night[data-view="reader"] .top:is(:hover, :focus-within) > *, .night[data-view="reader"] .top:is(:hover, :focus-within) .tools > * { opacity: 1; }
 .night[data-view="reader"] .viewer { padding-bottom: 180px; }
 #btnNight svg { width: 18px; height: 18px; } #btnNight[aria-pressed="true"] { color: var(--ink); background: var(--leaf); } #btnNight:not([aria-pressed="true"]) { --lamp: transparent; }
@@ -685,7 +688,7 @@ input[type="checkbox"]:where(:not(.checkbox, .switch)) { accent-color: var(--ink
 .trLayer:is([lang="ar"], [lang="fa"], [lang="th"], [lang="hi"], [lang="bn"]) .trb { line-height: 1.6; }
 .trLayer:is([lang="ar"], [lang="fa"], [lang="th"], [lang="hi"], [lang="bn"]) .trb.tight { line-height: 1.38; }
 .md:is([lang="ar"], [lang="fa"], [lang="th"], [lang="hi"], [lang="bn"]) { line-height: 1.9; }
-:is(.chip, #trLang):is([lang="ar"], [lang="fa"]) { font-family: "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", serif; font-size: 16px; }  /* 同樣 px 數，阿拉伯字看起來小一號 */
+:is(.chip, #langNow, #langList button):is([lang="ar"], [lang="fa"]) { font-family: "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", serif; font-size: 16px; }  /* 同樣 px 數，阿拉伯字看起來小一號 */
 /* 公式、程式碼、頁碼在從右往左的句子裡，自己還是從左往右 */
 [dir="rtl"] :is(.katex, code, pre, a.pref, .wnum) { direction: ltr; unicode-bidi: isolate; }
 [dir="rtl"] pre { text-align: left; }
@@ -815,9 +818,12 @@ a.pref:hover { background: var(--leaf); }
   main { grid-template-columns: var(--libw) minmax(0, 1fr) var(--pw); }
   main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr); }
   .tools .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }  /* 只剩圖示，字留給螢幕閱讀器 */
+  .top { column-gap: 8px; }
 }
 
+@media (max-width: 1360px) { html[data-ui="en"] .tools .tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }  /* 英文字長：筆電上工具只留圖示，頂列才不會變兩排 */
 @media (max-width: 1100px) { html[data-ui="en"] .tabs { gap: 12px; } html[data-ui="en"] .tabs .pacts .icon { min-width: 30px; padding: 0 6px; } }
+@media (min-width: 700px) and (max-width: 899px) { html[data-ui="en"] .tabs { gap: 8px; } html[data-ui="en"] .tabs .pacts .icon { min-width: 26px; padding: 0 4px; } }
 /* 窄螢幕：左欄收成頂列的「大綱」抽屜 */
 @media (max-width: 899px) {
   body[data-view="reader"] #toggleLib { display: inline-flex; min-height: var(--tap); }
@@ -835,12 +841,16 @@ a.pref:hover { background: var(--leaf); }
   main:not(.nopanel, .floatpanel) #viewer { scroll-padding-bottom: 62vh; }  /* 跳到某段時，停在面板上方看得到的地方 */
   .pgrip, .tabs :is(#panelFloat, #panelBottom) { display: none; }
   .tabs { gap: 16px; padding-left: 16px; }
-  .title { flex-basis: 100%; order: 5; font-size: 16px; padding-right: 116px; }
-  #trLang { position: absolute; right: 12px; bottom: 1px; max-width: 112px; }  /* 工具那一列放不下，和標題同一列 */
+  .title { flex-basis: 100%; order: 5; font-size: 16px; }
+  .langbox { position: static; } .langbox > summary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }  /* 只剩地球，語言名稱留給螢幕閱讀器 */
+  .langbox > .menu { top: 52px; left: 12px; right: 12px; width: auto; }
+  .top:has(.mnu[open]) { z-index: 29; }  /* 選單要在從底部拉起的面板上面 */
+  .top { padding-inline: 12px; column-gap: 4px; }
   .tools { order: 4; flex-basis: 100%; flex-wrap: nowrap; justify-content: space-between; } .tools .seg button { padding: 0 8px; white-space: nowrap; } .tools > button { min-width: 36px; padding: 0 8px; justify-content: center; }
   .zoomctl { right: 52px; bottom: 10px; }
   html[data-ui="en"] .tools { gap: 0; } html[data-ui="en"] .tools .seg button { padding: 0 5px; font-size: 13px; }  /* 英文比較寬，四顆工具鈕才放得下 */
   html[data-ui="en"] .tools > button { min-width: 34px; padding: 0 6px; }
+  @media (max-width: 380px) { .tools { gap: 0; } .tools .seg button { padding: 0 6px; } .tools > button { min-width: 32px; padding: 0 5px; } }
   .rail { width: 40px; margin-right: 2px; }
   .rail::before { left: 22px; } .rlamp { left: 20px; } .rtick { left: 28px; width: 8px; } .rlab { right: 20px; }
 }
@@ -866,7 +876,6 @@ body[data-view="login"] #loginView, body[data-view="home"] #homeView, body[data-
 /* 閱讀頁專用的東西，在其他畫面一律收起來 */
 body:not([data-view="reader"]) :is(main, .tools, #toggleLib, #paperTitle, .reader-only, #aiCard, .pill, #ctxMenu, .citecard) { display: none !important; }
 body[data-view="login"] #userBox { display: none; }
-.userbox { margin-left: auto; }
 .uava { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--rule-strong); color: var(--ink);
   font-family: var(--font-head); font-size: 14px; font-weight: 600; line-height: 1; text-transform: uppercase; }
 .vinner { max-width: 1180px; margin: 0 auto; }

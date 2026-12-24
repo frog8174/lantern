@@ -111,28 +111,48 @@ async def stream_block_translation(paper: dict, blocks: list[dict]) -> AsyncIter
 
     queue: asyncio.Queue = asyncio.Queue()
 
+    def ask(batch: list[tuple[int, str]]) -> AsyncIterator[str]:
+        src = "\n\n".join(f"<<{i}>> {t}" for i, t in batch)
+        return llm.stream_chat([
+            {"role": "system", "content": prompts.system("blocks")},
+            {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}\n\n要翻譯的段落：\n{_fence(paper, src)}"},
+        ], task="translate", max_tokens=4096)
+
+    async def one(i: int, text: str) -> None:
+        """只送一段：不可能併錯，沒寫標記也知道是哪一段。"""
+        out = "".join([x async for x in ask([(i, text)])]).strip()
+        m = _MARK_RE.match(out)
+        # 沒照標記寫的時候，常常自己加一行標題，或把標記寫壞（「>>17 」）
+        tr = out[m.end():].strip() if m else re.sub(rf"^(?:#+ [^\n]*\n+|[<>]+\s*{i}\s*>*\s*|{i}\s*>+\s*)", "", out)
+        if tr:
+            await queue.put({"i": i, "tr": tr})
+
     async def run(batch: list[tuple[int, str]]):
         try:
             if config.LLM_MOCK:
                 for i, t in batch:
                     await queue.put({"i": i, "tr": f"（MOCK 譯文）{t[:60]}"})
                 return
-            src = "\n\n".join(f"<<{i}>> {t}" for i, t in batch)
-            msgs = [
-                {"role": "system", "content": prompts.system("blocks")},
-                {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}\n\n要翻譯的段落：\n{_fence(paper, src)}"},
-            ]
-            buf, last = "", None
-            async for piece in llm.stream_chat(msgs, task="translate", max_tokens=4096):
+            ids, buf, got = dict(batch), "", set()
+
+            async def put(k: int, tr: str) -> None:
+                if k in ids and tr.strip():  # 編號是模型寫的，不是這一批的不收；只有標記沒有內容也算漏
+                    got.add(k)
+                    await queue.put({"i": k, "tr": tr.strip()})
+            async for piece in ask(batch):
                 buf += piece
                 marks = list(_MARK_RE.finditer(buf))
                 if len(marks) >= 2:  # 倒數第二個標記之前的段落都完整了
                     for a, b in zip(marks, marks[1:]):
-                        await queue.put({"i": int(a.group(1)), "tr": buf[a.end(): b.start()].strip()})
+                        await put(int(a.group(1)), buf[a.end(): b.start()])
                     buf = buf[marks[-1].start():]
             m = _MARK_RE.match(buf.strip())
             if m:
-                await queue.put({"i": int(m.group(1)), "tr": buf.strip()[m.end():].strip()})
+                await put(int(m.group(1)), buf.strip()[m.end():])
+            # 模型偶爾把兩段併成一段、提早停，或整批不寫標記（中文很少，其他語言約 1.5%）：漏掉的和它前面那段，各自重翻
+            for n, (i, text) in enumerate(batch):
+                if i not in got or n + 1 < len(batch) and batch[n + 1][0] not in got:
+                    await one(i, text)
         except Exception as e:
             await queue.put({"error": llm.explain(e)})
         finally:

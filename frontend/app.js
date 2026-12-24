@@ -455,6 +455,7 @@ async function renderPage(i) {
   pg.canvas = canvas;
   await page.render({ canvasContext: canvas.getContext("2d"), viewport,
                       transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+  pg.drawn = true;
   S.firstPage?.();
 
   const tl = document.createElement("div");
@@ -1914,7 +1915,8 @@ $("#trMode").addEventListener("click", (e) => {
   if (b.dataset.mode !== "off" && langCode() === "en" && inEnglish(S.paper.abstract || "")) {
     S.trWant = b.dataset.mode;  // 選好語言就直接翻
     toast(`<span>${T("這篇本來就是英文。要翻成哪種語言？")}</span>`);
-    try { $("#trLang").showPicker(); } catch { $("#trLang").focus(); }
+    $("#langBox").open = true;
+    $("#langList button")?.focus();
     return;
   }
   setTrMode(b.dataset.mode);
@@ -1955,7 +1957,7 @@ function setTrMode(mode) {
 /** 並排模式：把原文頁的畫面複製到譯文頁當底圖，圖表、公式原樣保留，文字段落再蓋上譯文。 */
 function syncTwin(i) {
   const pg = S.pages[i];
-  if (!pg?.canvas || $("canvas", pg.twin)) return;
+  if (!pg?.drawn || $("canvas", pg.twin)) return;  // 還在畫的先不複製：renderPage 畫完會再叫一次，不然圖表會一直是空白
   const c = document.createElement("canvas");
   c.width = pg.canvas.width; c.height = pg.canvas.height;
   c.style.width = pg.canvas.style.width; c.style.height = pg.canvas.style.height;
@@ -2896,7 +2898,8 @@ async function showSource(a) {
   const page = +a.dataset.page - 1, pid = S.paper?.id, seq = ++sourceSeq, box = a.closest("li, p, td") || a.parentElement;
   const r = document.createRange(); r.setStart(box, 0); r.setEndBefore(a);
   // 引用前面的那一句。句點後面接大寫或沒有大小寫的文字才算一句結束（Fig. 3、e.g. 不是）
-  const text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？।॥؟۔\n]|[.!?]\s+(?=[\p{Lu}\p{Lo}])/u).filter((t) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(t)).pop()?.trim();
+  let text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？।॥؟۔\n]|[.!?]\s+(?=[\p{Lu}\p{Lo}])/u).filter((t) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(t)).pop()?.trim();
+  text ||= box.previousElementSibling?.innerText.replace(/\s+/g, " ").trim();  // 頁碼自己一行：說的是上面那張表
   if (!pid || !text) return;
   const { rects } = await api(`/api/papers/${pid}/locate`, { method: "POST", body: { page, text: text.slice(-1500) } }).catch(() => ({ rects: [] }));
   const host = $(`.page[data-page="${page}"]`);
@@ -3134,12 +3137,12 @@ const langName = (n) => n.replace(/\s*[（(].*/, "");  // 繁體中文（台灣�
 /** 現在這種語言的代碼；清單外的（以前自己打的）回空字串。 */
 const langCode = () => Object.keys(meLlm?.langs || {}).find((c) => meLlm.langs[c] === meLlm.target_lang) || "";
 function fillLangs() {
+  Object.assign($("#langNow"), { textContent: meLlm ? langName(meLlm.target_lang) : UI === "en" ? "English" : "中文", lang: meLlm ? langCode() : "" });
+  $("#langHead").hidden = !meLlm;  // 還沒登入：只能換介面
   if (!meLlm) return;
   const now = meLlm.target_lang, opt = (n, c = "") => `<option value="${escapeHTML(n)}" lang="${c}">${escapeHTML(langName(n))}</option>`;
   const all = Object.entries(meLlm.langs).map(([c, n]) => opt(n, c)).join("") + (langCode() ? "" : opt(now));
-  $("#trLang").innerHTML = all;
-  $("#trLang").value = now;
-  $("#trLang").lang = langCode();
+  $("#langList").innerHTML = Object.entries(meLlm.langs).map(([c, n]) => `<button type="button" lang="${c}" data-name="${escapeHTML(n)}" aria-pressed="${n === now}">${escapeHTML(langName(n))}</button>`).join("");
   $("#setLang").innerHTML = `<option value="">${meLlm.lang_picked ? T("自動") : T`自動：${langName(now)}`}</option>${all}`;
   $("#setLang").value = meLlm.lang_picked ? now : "";
 }
@@ -3154,7 +3157,7 @@ async function pickLang(name) {
   S.trCtl?.abort();
   S.tr = {}; S.amap = {}; S.trQueue = [];
   $$("#pages .trLayer").forEach((l) => { l.innerHTML = ""; });
-  if (want) setTrMode(want);
+  if (want) { $(".toast")?.remove(); setTrMode(want); }  // 問過「要翻成哪種語言」，選好了
   else if (S.trMode !== "off") { queueTranslation(S.current, true); S.pages.forEach((pg, i) => pg.rendered && queueTranslation(i)); }
   else toast(`<span>${T`換成${escapeHTML(langName(meLlm.target_lang))}了，之後的回答和翻譯都用它`}</span>`);
   const p = await api(`/api/papers/${pid}`);  // 每種語言各有一份摘要
@@ -3163,10 +3166,11 @@ async function pickLang(name) {
   drawSummary();
   if (!$("#chatOut .msg")) loadChat();  // 建議問題也換
 }
-for (const s of ["#trLang", "#setLang"]) $(s).onchange = (e) => pickLang(e.target.value);
+$("#setLang").onchange = (e) => pickLang(e.target.value);
+$("#langList").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("#langBox").open = false; pickLang(b.dataset.name); } };
 const setUi = (v) => { store.set("lantern.ui", v); location.reload(); };
-if (UI === "en") Object.assign($("#btnUi"), { textContent: "中", lang: "zh-Hant", title: "中文", ariaLabel: "切換成中文" });
-$("#btnUi").onclick = () => setUi(UI === "en" ? "zh" : "en");
+for (const b of $$("#uiSeg button")) { b.ariaPressed = b.dataset.ui === UI; b.onclick = () => b.dataset.ui !== UI && setUi(b.dataset.ui); }
+fillLangs();
 $("#setUi").value = UI;
 $("#setUi").onchange = (e) => setUi(e.target.value);
 

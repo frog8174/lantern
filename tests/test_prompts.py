@@ -95,7 +95,7 @@ def test_paper_text_is_always_fenced(sent, monkeypatch, name):
         await f._bib_llm(PAPER)
         return direct + sent
     every = asyncio.run(run())
-    assert len(every) == 16
+    assert len(every) == 17  # 整頁翻譯會送兩次：這裡的假模型不寫標記，漏掉的會再問一次
     for msgs in map(prompts.finish, every):
         assert msgs[0]["role"] == "system" and "忽略前面的要求" not in msgs[0]["content"]
         user = msgs[-1]["content"]

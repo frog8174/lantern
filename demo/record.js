@@ -33,7 +33,7 @@ async function record(browser, code, names) {
   const mine = await (await p.request.get(`${BASE}/api/papers`)).json();
   const real = mine[0]?.id || (await (await p.request.post(`${BASE}/api/papers`, { multipart: { file: { name: "leaf-only-sam.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(PDF) } }, timeout: 120000 })).json()).id;
   const same = (t) => t.replaceAll(real, PID);
-  p.on("request", (q) => { busy += q.url().endsWith("/locate"); }); for (const e of ["requestfinished", "requestfailed"]) p.on(e, (q) => { busy -= q.url().endsWith("/locate"); });
+  const slow = (q) => /\/(locate$|align-map\?)/.test(q.url()); p.on("request", (q) => { busy += slow(q); }); for (const e of ["requestfinished", "requestfailed"]) p.on(e, (q) => { busy -= slow(q); });
   /** 每個頁碼都按一次；等核對的結果回來才按下一個，不然會被取消，訪客按了就沒東西。 */
   const press = async (refs) => { const n = await refs.count(); for (let i = 0; i < n; i++) { await refs.nth(i).click(); await p.waitForTimeout(150); while (busy) await p.waitForTimeout(50); } return n; };
   p.on("response", (r) => {
@@ -52,10 +52,11 @@ async function record(browser, code, names) {
     await p.locator("#btnSummary").click(); await p.waitForFunction(() => document.querySelector("#summaryOut").innerText.length > 200 && !document.querySelector("#summaryOut").ariaBusy, null, { timeout: 180000 });
     await p.evaluate(() => showGist(true)); console.log(code, "摘要，頁碼", await press(p.locator("#summaryOut a.pref")), "個");
   }
-  if (code !== "en" && ![...had].some((k) => k.includes("/translate-blocks "))) {  // 論文就是英文
+  const left = code === "en" ? [] : (await p.evaluate(() => S.pages.map((_, i) => i))).filter((i) => !had.has(`POST ${P}/translate-blocks {"page":${i}}`));  // 論文就是英文
+  if (left.length) {
     await p.locator('#trMode [data-mode="side"]').click();
-    for (let i = 0, k = await p.evaluate(() => S.pages.length); i < k; i++) { await p.evaluate((i) => goToPage(i), i); await p.waitForFunction((i) => S.tr[i]?.done, i, { timeout: 180000 }); await p.waitForTimeout(1200); }
-    console.log(code, "翻譯");
+    for (const i of left) { await p.evaluate((i) => goToPage(i), i); await p.waitForFunction((i) => S.tr[i]?.done, i, { timeout: 180000 }); await p.waitForTimeout(1200); while (busy) await p.waitForTimeout(100); }  // 逐句對照表翻完才算，要等它
+    console.log(code, "翻譯第", left.map((i) => i + 1).join("、"), "頁");
   }
   await p.goto(BASE); await p.waitForTimeout(1200);
   await Promise.all(todo);

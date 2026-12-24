@@ -1,9 +1,12 @@
 """回答和翻譯的語言（docs/languages.md）：怎麼決定、各語言分開存。"""
 from __future__ import annotations
 
+import asyncio
+import re
+
 import pytest
 
-from backend import config, db, lang, settings
+from backend import config, db, features, lang, llm, settings
 from tests.conftest import sse
 
 JA, KO = lang.LANGS["ja"], lang.LANGS["ko"]
@@ -96,3 +99,33 @@ def test_reparsed_drops_every_language(papers, client):
         db.cache_set(pid, k, "old", "z")
     db.reparsed(pid, db.get_paper(pid)["meta"])
     assert [bool(db.cache_get(pid, k, "z")) for k in ("cite_reason", f"cite_reason@{JA}", f"digest@{KO}", f"summary@{KO}")] == [False, False, False, True]
+
+
+@pytest.mark.parametrize("first, again", [
+    ("<<0>> A\n\n<<1>> B and C\n\n<<3>> D", ["1", "2"]),  # 把 2 併進 1：兩段都重翻
+    ("<<0>> A\n\n<<1>> B", ["1", "2", "3"]),  # 提早停
+    ("<<0>> A\n\n<<1>> B\n\n<<2>>\n\n<<3>> D", ["1", "2"]),  # 有標記沒內容
+    ("## 自己加的標題\n\nA B C D", ["0", "1", "2", "3"]),  # 整批不寫標記
+    ("<<0>> A\n\n<<1>> B\n\n<<2>> C\n\n<<3>> D\n\n<<99>> X", []),
+])
+def test_skipped_paragraphs_are_translated_again(monkeypatch, first, again):
+    """真的 qwen4 在日文、阿拉伯文、俄文、印地文都漏過：漏的那段會一直是英文，還被當成翻完了存起來。"""
+    asked = []
+
+    async def stream(messages, **kw):
+        ids = re.findall(r"<<(\d+)>>", messages[-1]["content"])
+        if len(ids) > 1:
+            yield first
+            return
+        asked.append(ids[0])
+        k = int(ids[0])
+        yield {0: "## 標題\n\nA", 1: "<<1>> B", 2: ">>2 C", 3: "D"}[k]  # 單獨重翻時也可能不寫標記，或寫壞
+    monkeypatch.setattr(config, "LLM_MOCK", False)
+    monkeypatch.setattr(llm, "stream_chat", stream)
+
+    async def go():
+        out = {}
+        async for x in features.stream_block_translation({"id": "p", "meta": {"title": "t"}}, [{"text": f"some words {k}"} for k in range(4)]):
+            out[x["i"]] = x["tr"]
+        return out
+    assert asyncio.run(go()) == {0: "A", 1: "B", 2: "C", 3: "D"} and asked == again

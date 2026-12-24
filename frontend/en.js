@@ -16,7 +16,7 @@ const EN = {
   "關閉": "Close", "取消": "Cancel", "儲存": "Save", "刪除": "Delete", "複製": "Copy", "已複製": "Copied", "送出": "Send", "停止": "Stop", "再試一次": "Try again", "提示": "Notice", "通知": "Notifications",
 
   // ── 翻譯和回答的語言 ──
-  "介面語言": "Interface language", "回答和翻譯的語言": "Language for answers and translations", 
+  "語言": "Language", "介面": "Interface", "回答和翻譯": "Answers and translations", "介面語言": "Interface language", "回答和翻譯的語言": "Language for answers and translations", 
   "自動": "Auto", "自動：{0}": "Auto: {0}",
   "換成{0}了，之後的回答和翻譯都用它": "Answers and translations are now in {0}",
   "這篇本來就是英文。要翻成哪種語言？": "This paper is already in English. Which language would you like it in?",

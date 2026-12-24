@@ -1,6 +1,7 @@
 /* 線上展示頁：把 /api/… 換成錄好的資料（data.json 和 lang/<語言>.json），Lantern 原本的程式不用改。
    同一個檔案有兩個身分：網頁裡負責啟用自己、標明是預先錄製；Service Worker 裡負責回答請求（圖片和 PDF 也接得到）。 */
 const HOME = "https://github.com/frog8174/lantern", PAPER = "ea7437443423";
+const PICKED = "/demo-language";  // 選過的語言放在 Cache 的這一格
 const SELF = "demo.js?v=2";  // 資料的格式改了就加 1：以前來過的人，瀏覽器裡還是舊的那份，讀不懂新資料
 
 if (typeof window === "undefined") {
@@ -13,7 +14,6 @@ if (typeof window === "undefined") {
   const small = (list) => { const cut = new RegExp(`[^]{1,${Math.max(5, Math.ceil(list.join("").length / 300))}}`, "g"); return list.flatMap((e) => { const t = e[0] === "{" && JSON.parse(e).t; return t ? t.match(cut).map((s) => JSON.stringify({ t: s })) : [e]; }); };
 
   /** 用哪種語言：選過的（放在 Cache：Service Worker 沒事就會被關掉，變數留不住）→ 瀏覽器的 → 英文。規則和 backend/lang.py 一樣，只挑有錄的；中文只錄了繁體。 */
-  const PICKED = "/demo-language";
   async function language(langs) {
     const picked = await caches.match(PICKED).then((r) => r?.text());
     if (langs[picked]) return [picked, true];
@@ -46,10 +46,13 @@ if (typeof window === "undefined") {
   addEventListener("install", () => skipWaiting());
   addEventListener("activate", (e) => e.waitUntil(clients.claim()));
   addEventListener("fetch", (e) => { const u = new URL(e.request.url); if (u.origin === location.origin && u.pathname.startsWith("/api/")) e.respondWith(answer(e.request, u)); });
+} else if (window.caches && new URLSearchParams(location.search).has("lang")) {  // README 的連結：?lang=ja。記下來就拿掉，之後在選單換語言才不會又被改回來
+  stop();
+  caches.open("lantern-demo").then((c) => c.put(PICKED, new Response(new URLSearchParams(location.search).get("lang")))).finally(() => location.replace(location.pathname + location.hash));
 } else if (!navigator.serviceWorker?.controller?.scriptURL.endsWith(SELF)) {  // 第一次來，或還是舊的：先換成這一份，再載入一次才接得到請求
   const n = +(sessionStorage.demoTry || 0), again = () => location.reload();
   stop();
-  if (!navigator.serviceWorker || n > 2) document.documentElement.innerHTML = `<body style="font:16px/1.8 sans-serif;padding:48px">This browser cannot open the demo (is this a private window?). Try a normal window, or see <a href="${HOME}">GitHub</a>.<br>這個瀏覽器開不了展示頁（可能是無痕視窗）。請換一般視窗，或到 GitHub 看說明。</body>`;
+  if (!navigator.serviceWorker || n > 2) document.documentElement.innerHTML = `<body style="font:16px/1.8 sans-serif;padding:48px">This browser cannot open the demo. Open this page in Safari or Chrome, in a normal window, or see <a href="${HOME}">GitHub</a>.<br>這個瀏覽器開不了展示頁。請改用 Safari 或 Chrome 的一般視窗打開，或到 GitHub 看說明。</body>`;
   else {
     sessionStorage.demoTry = n + 1; navigator.serviceWorker.addEventListener("controllerchange", again);
     navigator.serviceWorker.register(SELF).then(() => navigator.serviceWorker.ready).then((r) => r.active.scriptURL.endsWith(SELF) && again());
@@ -61,11 +64,12 @@ if (typeof window === "undefined") {
   addEventListener("DOMContentLoaded", () => {
     const en = UI === "en", doi = "https://doi.org/10.1016/j.atech.2024.100515", by4 = "https://creativecommons.org/licenses/by/4.0/";
     if (en) Object.assign(EN_SERVER, { "展示頁只有錄好的問題": "The demo only has the recorded questions", "展示頁沒有這個功能": "Not available in the demo" });
-    document.head.insertAdjacentHTML("beforeend", `<style>#btnConsole, #btnSettings, #btnLogout { display: none !important; }
-      .demobar { flex: none; display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 6px 16px; background: var(--ink); color: var(--desk); font-size: 14px; line-height: 1.6; } .demobar a { color: inherit; text-underline-offset: 3px; }</style>`);
+    document.head.insertAdjacentHTML("beforeend", `<style>#userBox, #btnCrop, #btnHighlight { display: none !important; }  /* 沒有帳號；這兩個工具要真的模型 */
+      .demobar { flex: none; display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 6px 16px; background: var(--ink); color: var(--desk); font-size: 14px; line-height: 1.6; } .demobar a { color: inherit; text-underline-offset: 3px; }
+      .demobar span { margin-left: auto; } @media (max-width: 699px) { .demobar { gap: 0 12px; padding: 5px 12px; font-size: 13px; } .demobar span { margin: 0; } }</style>`);
     // 放在最上面佔一條，不蓋住任何東西。CC BY 要標作者、授權和改作
     document.body.insertAdjacentHTML("afterbegin", en
-      ? `<aside class="demobar" aria-label="About this demo"><b>Demo: answers were recorded earlier</b><a href="${HOME}">Run your own</a><span>Paper: <a href="${doi}">Williams et al. (2024)</a>, <a href="${by4}">CC BY 4.0</a>, translated by AI</span></aside>`
+      ? `<aside class="demobar" aria-label="About this demo"><b>Demo with recorded answers</b><a href="${HOME}">Run your own</a><span>Paper: <a href="${doi}">Williams et al. (2024)</a>, <a href="${by4}">CC BY 4.0</a>, AI translation</span></aside>`
       : `<aside class="demobar" aria-label="展示頁說明"><b>展示頁：回答為預先錄製</b><a href="${HOME}">自己架一個</a><span>論文：<a href="${doi}">Williams 等人（2024）</a>，<a href="${by4}deed.zh-hant">CC BY 4.0</a>，翻譯由 AI 產生</span></aside>`);
     /** 列出還沒問過的題目（只有這幾題有錄）。每次回答完、換了語言都重列。 */
     async function offer() {

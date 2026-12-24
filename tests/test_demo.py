@@ -31,9 +31,11 @@ def test_every_language_has_answers_a_summary_and_translations(code):
     assert all(len(t) > 200 and re.search(r"\[p\.\d+\]", t) for t in out)
     pages = {json.loads(k.split(" ", 2)[2])["page"]: v["body"] for k, v in data.items() if "/translate-blocks " in k}
     assert sorted(pages) == ([] if code == "en" else list(range(6)))  # 論文就是英文
+    assert len([k for k in data if "/align-map?" in k]) == len(pages)  # 點一句要亮得出來
     for body in pages.values():
         first, *rest = [json.loads(json.loads(x[6:])["t"]) for x in body.split("\n\n") if x.startswith("data: {")]  # 每一筆自己是一份 JSON，前端一筆一筆讀
-        assert len(first["blocks"]) > 5 and len(rest) > 3 and all(x["tr"] for x in rest)
+        done = {x["i"] for x in rest if x["tr"]} | {i for i, b in enumerate(first["blocks"]) if b.get("tr")}  # 翻過的頁一次給完
+        assert len(done) > 3 and not [b["text"][:40] for i, b in enumerate(first["blocks"]) if i not in done and len(b["text"]) > 60]  # 沒有漏掉的段落
     if code not in ("zh-TW", "ja"):
         assert not any(HAN.search(t) for t in (*out, *pages.values()))
 

@@ -49,16 +49,18 @@ def test_readme_and_design_svgs():
         text = path.read_text(encoding="utf-8")
         assert "◆" not in text and " · " not in text
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for f in (f for f in ("README.md", ".github/README.md") if (ROOT / f).exists()):  # 連結和圖都要在；後者只有私人版有
+    for f in (f for f in ("README.md", "README.zh-TW.md", ".github/README.md") if (ROOT / f).exists()):  # 連結和圖都要在；最後一份只有私人版有
         text = (ROOT / f).read_text(encoding="utf-8")
-        for link in re.findall(r"""\]\(([^)#\s]+)|src="([^"]+)\"""", text):
+        for link in re.findall(r"""\]\(([^)#\s]+)|(?:src|href)="([^"#]+)\"""", text):
             rel = next(x for x in link if x)
             assert rel.startswith("http") or ((ROOT / f).parent / rel).exists(), f"{f}: {rel}"
-    assert len(readme.splitlines()) <= 140
-    assert len(re.findall(r"^## 快速開始", readme, re.M)) == 1
-    assert "這個服務沒有登入機制" not in readme
-    assert "◆" not in readme and " · " not in readme
+    langs = json.loads(json.loads((ROOT / "demo/data.json").read_text(encoding="utf-8"))["GET /api/me/llm"]["body"])["langs"]
+    for f, start in (("README.md", "## Quick start"), ("README.zh-TW.md", "## 快速開始")):  # 只有這兩份；其他語言連到展示頁
+        readme = (ROOT / f).read_text(encoding="utf-8")
+        assert len(readme.splitlines()) <= 140 and len(re.findall(f"^{start}$", readme, re.M)) == 1
+        assert set(re.findall(r"lantern/\?lang=([\w-]+)", readme)) == langs.keys()
+        assert "◆" not in readme and " · " not in readme
+        assert readme.count("\n## ") == 9, f  # 兩份的段落要對得起來
 
 
 def test_master_ui_dialogs_and_master_icons_contract():

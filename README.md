@@ -1,55 +1,61 @@
-<p align="center">
-  <img src="docs/assets/hero.webp" alt="Lantern：一盞馬燈照著靠在石頭上休息的薛西弗斯。讀論文，有問題就問，點一下答案就回到原文。" width="100%">
-<br><b><a href="https://frog8174.github.io/lantern/">線上試用</a></b>（回答為預先錄製）</p>
+<p align="center"><b>English</b> | <a href="README.zh-TW.md">繁體中文</a></p>
+
+<p align="center"><img src="docs/assets/hero-en.webp" alt="Lantern: an oil lamp lights Sisyphus as he rests against his stone. Read papers in your own language. Click any answer to see the source." width="100%"></p>
+
+<p align="center"><b>Try it now</b>, nothing to install (one paper, answers recorded beforehand)<br><a href="https://frog8174.github.io/lantern/?lang=en">English</a> | <a href="https://frog8174.github.io/lantern/?lang=zh-TW">繁體中文</a> | <a href="https://frog8174.github.io/lantern/?lang=ja">日本語</a> | <a href="https://frog8174.github.io/lantern/?lang=ko">한국어</a> | <a href="https://frog8174.github.io/lantern/?lang=es">Español</a> | <a href="https://frog8174.github.io/lantern/?lang=de">Deutsch</a> | <a href="https://frog8174.github.io/lantern/?lang=ar">العربية</a></p>
 
 <p align="center">
   <a href="https://github.com/frog8174/lantern/actions/workflows/ci.yml"><img src="https://github.com/frog8174/lantern/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/frog8174/lantern/releases"><img src="https://img.shields.io/github/v/release/frog8174/lantern" alt="最新版本"></a>
+  <a href="https://github.com/frog8174/lantern/releases"><img src="https://img.shields.io/github/v/release/frog8174/lantern" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 </p>
 
-**Lantern 是讀論文用的網頁工具。** 上傳一篇 PDF，就可以對照翻譯、畫重點、寫筆記，也可以直接問它問題。回答會附頁碼，點一下就跳到原文那一段，方便你自己核對。
+**Lantern turns English papers into your language, and lets you check every answer against the page.** Upload a PDF and read the original and the translation side by side, highlight, take notes, or just ask it a question. Answers come with page numbers: click one, and the passage it came from lights up.
 
-它裝在你自己的電腦或伺服器上，要用哪一家的 AI 模型由你決定。
+It runs on your own computer or server, with the AI model you choose.
 
-*Lantern is a self-hosted web app for reading research papers. Upload a PDF, ask a question, and click the page number in the answer to see the source passage highlighted. Answers and translations come in 23 languages; the interface is in English and Chinese.*
+<p align="center"><img src="docs/assets/shot-answer-en.webp" alt="On the right, an answer with a comparison table marked p.4; on the left, Table 1 on page 4 of the paper is lit" width="100%">
+<br><sub>A real screen and a real answer (qwen4, 4.8 seconds). Click “p.4” and Table 1 lights up. The sample papers are credited <a href="#license">at the end</a>.</sub></p>
 
-<p align="center">
-  <img src="docs/assets/shot-answer.webp" alt="右邊的回答列出準確率差距並標 p.4，左邊原文第 4 頁的表 1 亮起來" width="100%">
-<br><sub>真的畫面、真的回答（qwen4，7.6 秒）：點「p.4」，原文的表 1 就亮起來。示範論文見<a href="#授權">最後</a>。</sub></p>
+<p align="center"><img src="docs/assets/shot-languages.webp" alt="The same page of a paper in Japanese, Korean, Spanish and Arabic, with the figures and layout in place" width="100%">
+<br><sub>One page, four of the 23 languages. Figures stay where they are; Arabic, Persian and Hebrew run right to left.</sub></p>
 
-## 它幫你做什麼
+## What it does
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/shot-translate.webp" alt="左邊原文、右邊同一頁的中文譯文，圖表和版面位置不變"><br><b>左右對照翻譯</b><br>圖表留在原位，打開哪頁翻哪頁。選一句原文，譯文的那一句也會亮。可以翻成 23 種語言。</td>
-<td width="50%" valign="top"><img src="docs/assets/shot-wiki.webp" alt="研究主題的 Wiki 頁：田間高通量表型分析"><br><b>把一組論文整理成 Wiki</b><br>每個概念一頁，說法附出處。可以自己改，改過的不會被蓋掉；也可以跨論文提問。</td>
-</tr>
-<tr>
-<td valign="top"><img src="docs/assets/shot-lamplight.webp" alt="燈下模式：只有正在讀的地方是亮的，頁尾有推石頭的進度"><br><b>燈下模式</b><br>只照亮正在讀的地方。讀到哪一節，薛西弗斯就推到哪裡。</td>
-<td valign="top"><br><b>還有</b><ul><li>選一段字請 AI 解釋，框一張圖或公式來問</li><li>自動畫重點：新穎、方法、結果</li><li>頁邊註解；筆記支援 Markdown 和 LaTeX，匯出 <code>.md</code></li><li>匯入 PDF 或貼 arXiv 網址</li><li>個人免登入；團隊用帳號密碼或 SSO</li></ul></td>
+<td width="50%" valign="top"><img src="docs/assets/shot-wiki-en.webp" alt="A wiki page about high-throughput field phenotyping, with numbered sources"><br><b>Turns a set of papers into a wiki</b><br>One page per concept, with a source for each statement. Pages you edit are never overwritten, and you can ask questions across papers.</td>
+<td width="50%" valign="top"><img src="docs/assets/shot-lamplight-en.webp" alt="Lamp mode: only the part being read is lit, and Sisyphus pushes a stone along the bottom"><br><b>Lights only what you are reading</b><br>In lamp mode the rest of the room goes dark. Sisyphus pushes his stone along as you move through the sections.</td>
 </tr>
 </table>
 
-## 回答可以信嗎
+- Click a sentence in the paper and its translation lights up, and the other way round
+- Select text and ask what it means, or draw a box around a figure or an equation
+- Automatic highlights for what is new, the method, and the results
+- Margin notes, and notes in Markdown and LaTeX that you can export as `.md`
+- Upload a PDF or paste an arXiv link
+- No login for personal use; passwords or single sign-on for a team
 
-不要直接信，所以回答會附頁碼讓你核對。我們用 10 篇論文量過：
+## Can you trust the answers?
 
-| 你會想知道 | 量到的 |
+Not blindly, which is why they come with page numbers. Measured on 10 papers:
+
+| You may wonder | Measured |
 |---|---|
-| 答得對不對 | 100 題平均 1.94 分（滿分 2） |
-| 論文沒寫的，會不會亂編 | 20 題平均 1.93 分（滿分 2）：多數會直說沒有寫 |
-| 點頁碼，亮的是不是對的段落 | 117 個引用，96% 亮對 |
-| 要等多久 | 一半的回答在 8.3 秒內寫完（四題同時問） |
-| 論文裡藏給 AI 的指令，會不會被騙 | 假冒系統訊息的那種：以前 8 次騙到 7 次，現在 16 次 0 次 |
+| Are the answers right? | 1.94 out of 2 on average, 100 questions |
+| Does it make things up when the paper does not say? | 1.93 out of 2 on 20 such questions; mostly it says so |
+| Does a page number light up the right passage? | 96% of 117 citations |
+| Is it as good in other languages? | 44 questions in each of 7 languages, all within noise of Chinese |
+| How long do you wait? | Half of the answers are done within 8.3 seconds, four at a time |
+| Can hidden text in a paper trick the AI? | Fake system messages: 7 of 8 before, 0 of 16 now |
 
-- 回答裡的數字在標的那一頁找不到時，會標「待查」。
-- 模型是自己架的 qwen4，題目和分數也是它出、它評的，可能偏高；換模型結果會不同。
-- 怎麼量的、哪些沒有變好：[修改與驗證紀錄](docs/evaluation.md)，[實際例子](docs/evaluation-cases.md)。
+- A number that is not on the page it cites is marked “check”.
+- The model was a self-hosted qwen4, which also wrote and graded the questions, so scores may be high. Other models will differ.
+- How it was measured, and what did not improve: [evaluation log](docs/evaluation.md) (in Chinese).
 
-## 快速開始
+## Quick start
 
-**要準備的**：Docker（Compose 2.24 以上），和一把模型的 API 金鑰，或本機的 Ollama、vLLM。模型走 API 的話不用顯卡。
+**You need** Docker (Compose 2.24 or later) and an API key for a model, or a local Ollama or vLLM. With an API model you do not need a graphics card.
 
 ```bash
 git clone https://github.com/frog8174/lantern.git
@@ -57,84 +63,57 @@ cd lantern
 docker compose up -d
 ```
 
-1. 打開 `http://localhost:7800`，不用登入。
-2. 右上角選單 →「管理後台」→「模型」：選服務商、貼金鑰、按「測試連線」、儲存。OpenAI、Claude、Gemini、OpenRouter、DeepSeek、Ollama、vLLM 都有範本。
-3. 上傳一篇 PDF，開始問。
+1. Open `http://localhost:7800`. There is no login.
+2. In the menu at the top right, open **Admin console**, then **Models**. Pick a provider, paste your key, press **Test connection**, and save. OpenAI, Claude, Gemini, OpenRouter, DeepSeek, Ollama and vLLM have presets.
+3. Upload a PDF and ask something. Translations follow your browser's language; the globe at the top right changes it.
 
-- 第一次要先建映像（約 770 MB），會等幾分鐘。更新：`git pull && docker compose up -d --build`。問一題大約送出 7 千 token；翻譯只算你打開的頁。
-- 還沒有金鑰，只想看介面：建一個 `.env`，寫 `LLM_MOCK=true`。
-- 預設只有這台電腦連得到。要給別人用，請先看[團隊部署](#團隊部署)。
+- The first start builds an image of about 770 MB, which takes a few minutes. To update: `git pull && docker compose up -d --build`. A question sends about 7 thousand tokens, and only pages you open are translated.
+- No key yet? Put `LLM_MOCK=true` in a `.env` file to look around.
+- Only this computer can reach it by default. To share it, read [For a team](#for-a-team) first.
 
-## 你的論文會送去哪
+## Where your papers go
 
-- **論文、筆記、對話都存在你的 `./data`**，每天自動備份到 `./backup`。金鑰加密後才存。
-- **論文內容只送到你設定的模型。** 用本機的 Ollama 或 vLLM，內容就不會離開你的電腦或網路。
-- 另外會連的只有：查書目時送標題到 Semantic Scholar（後台可以關）、匯入 arXiv 論文時連 arXiv、瀏覽器載入 Google 字型。沒有使用統計，也不回傳任何資料。
+- **Papers, notes and chats stay in your `./data` folder**, with a daily backup in `./backup`. Keys are encrypted before they are saved.
+- **Paper text goes only to the model you set up.** With a local Ollama or vLLM it never leaves your computer or network.
+- The only other connections: Semantic Scholar gets the title to look up references (you can turn this off), arXiv when you import from it, and Google Fonts in the browser. No usage statistics, nothing sent back.
 
-## 先知道的限制
+## Know the limits first
 
-- 論文自己寫錯或造假，模型會照信。
-- 格子裡會換行的表格認不好；翻譯表格時會變成一行行的文字。
-- 掃描檔要另外設定 OCR 模型才讀得到字。
-- 介面只有中文和英文。回答和翻譯有 23 種語言（預設照瀏覽器），中文以外的還沒請母語的人看過。
-- 只有 qwen4 完整量過，其他服務商是照規格接的。瀏覽器只測過 Chrome。
-- 一個程式加一個 SQLite 檔，適合個人到一間實驗室：用 30 個帳號壓測過，不適合上百人。
+- If a paper is wrong or made up, the model will believe it.
+- Tables with wrapped cells are often misread, and translated tables become lines of text.
+- Scanned papers need a separate OCR model.
+- The interface is in English and Chinese. Answers come in 23 languages, but no native speaker has reviewed most of them yet: [tell us](https://github.com/frog8174/lantern/issues) what reads wrong.
+- Only qwen4 has been fully measured, and only Chrome has been tested.
+- One program and one SQLite file: fine for a person or a lab (tested with 30 accounts), not for hundreds of people.
 
-<details>
-<summary>閱讀頁快捷鍵</summary>
+## For a team
 
+One image; `AUTH_MODE` decides how people sign in:
 
-| 動作 | 快捷鍵／操作 |
-|---|---|
-| 解釋選取文字 | `E` |
-| 翻譯選取段落 | `T` |
-| 畫螢光筆 | `H`（滑過工具列可換色） |
-| 燈下模式：只照亮正在讀的地方 | `L`（或頂列「燈下」）；`Shift + L` 只照游標周圍；右上旋鈕調整範圍 |
-| 寫頁邊註解 | `C` 或選字後按右鍵 |
-| 引用原文至筆記 | `Q` |
-| 框選圖表或公式 | 按住 `Shift` 拖曳 |
-| 移動頁面／關閉浮動卡片 | 按住 `Ctrl / ⌘` 拖曳；`Esc` 關閉 |
-
-</details>
-
-## 團隊部署
-
-同一個映像，用 `AUTH_MODE` 決定怎麼登入：
-
-| `AUTH_MODE` | 適合 | 怎麼登入 |
+| `AUTH_MODE` | For | Sign-in |
 |---|---|---|
-| `local` | 個人（`docker compose` 預設） | 不用登入，只開給本機 |
-| `password` | 小團隊、VPS | 帳號密碼；第一次打開時建立管理員 |
-| `oidc` | 公司、學校 | 接既有的 SSO（[docs/auth.md](docs/auth.md)） |
+| `local` | One person (the default with `docker compose`) | None; open only to this computer |
+| `password` | A small team or a VPS | Username and password; the first visit creates the admin |
+| `oidc` | A company or university | Your existing single sign-on ([docs/auth.md](docs/auth.md)) |
 
-管理員可以設定全站的模型、管理帳號、看用量和錯誤，也可以讓使用者自己帶金鑰。Kubernetes 的步驟在 [docs/deploy.md](docs/deploy.md)。
+Admins can set the model for everyone, manage accounts, see usage and errors, and let people bring their own keys. Kubernetes steps are in [docs/deploy.md](docs/deploy.md). The guides in `docs/` are in Chinese for now.
 
-## 開發
+## Development
 
 ```bash
-uv sync && cp .env.example .env      # 只看介面：LLM_MOCK=true
+uv sync && cp .env.example .env      # just looking: LLM_MOCK=true
 uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 7800
 uv run pytest -q
 ```
 
-後端是 FastAPI 加 SQLite，前端是原生 HTML、CSS、JavaScript，沒有建置步驟。文件：
+FastAPI and SQLite behind plain HTML, CSS and JavaScript, with no build step. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [how languages work](docs/languages.md). Report security problems privately as described in [SECURITY.md](SECURITY.md). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
-- 使用：[閱讀器](docs/reader.md)、[語言](docs/languages.md)、[Wiki](docs/wiki.md)、[模型設定](docs/models.md)、[後台](docs/admin.md)
-- 維運：[部署](docs/deploy.md)、[備份](docs/backup.md)、[通知](docs/notify.md)、[日誌](docs/logging.md)、[逾時與排隊](docs/timeouts.md)
-- 原理：[聊天怎麼決定讀哪裡](docs/chat-rag.md)、[檢索](docs/retrieval.md)、[提示詞](docs/prompts.md)、[護欄](docs/guardrails.md)、[設計](docs/design.md)
+## Why “Lantern”
 
-想幫忙請看 [CONTRIBUTING.md](CONTRIBUTING.md)，安全問題請照 [SECURITY.md](SECURITY.md) 私下回報，版本變更在 [CHANGELOG.md](CHANGELOG.md)。
+In the Greek myth, Sisyphus pushes a stone up a hill, and it always rolls back down. Reading papers can feel like that: once you understand one, its footnotes raise ten more questions. A lantern does not make the hill any lower. It lights the page in front of you, keeps the marks and unfinished questions you left last night, and is still burning when you come back for one more page.
 
-## 為什麼叫 Lantern
+## License
 
-古希臘神話中，薛西弗斯受諸神之罰，終日推石上山；將及山脊之際，巨石便循自身的重量滾回谷底，周而復始。世人多視之為徒勞，唯有潛心治學、在長夜裡細讀過書的人懂得，這道往復不息的山坡，原是求知最誠實的形貌。讀通一篇文獻，註腳裡往往浮現十道更深的叩問；剛將一處推導理順，新的反例又把假設退回山腳。生也有涯而知無涯，學問從無一勞永逸的峰頂；眼界每推高一寸，未知的疆域便向遠處展開一分。
+Lantern's code is [MIT](LICENSE). It reads PDFs with [PyMuPDF](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright), which is AGPL-3.0 or commercial: this does not affect your own use, but check its terms before you offer a modified version as a service or put it in a closed product.
 
-這個時代偏愛捷徑，總想將數十頁的思辨折成三行結論，彷彿略過跋涉，便能直抵理解。然而真正的閱讀終究無法代勞。思想的分量不在終點的摘要裡，而在掌心抵住粗石的阻力之中：在作者欲言又止的但書間駐足，在一段晦澀的論證前反覆折返，親身走過從迷惘到清明之間那段孤獨的陡坡。巨石縱使一次次滾落，山徑已留下步履；那個回到坡底、再度俯身的人，目光與筋骨早已異於昨日。
-
-在 Lantern 的深色書桌上，黑繪陶勾勒的薛西弗斯有時弓身推石，有時佇立嶺上，倦了便倚石小憩；桌角懸著的那盞馬燈，則將一圈暖光收束於眼前攤開的這一頁。燈不許諾山會變矮，只替你照亮字裡行間的脈絡，守住昨夜擱筆時的圈點、眉批與未竟的追問。夜色尚深，山路猶長；燈還亮著，便能從容再讀一頁。
-
-## 授權
-
-Lantern 的程式是 [MIT](LICENSE)。讀 PDF 用的 [PyMuPDF](https://pymupdf.readthedocs.io/en/latest/about.html#license-and-copyright) 是 AGPL-3.0 或商業授權：自己用沒有影響；要改寫後對外提供服務，或放進不公開原始碼的產品，請先看它的條款。
-
-畫面裡的示範論文都是 CC BY 4.0：Williams 等人 2024，[*Leaf only SAM*](https://doi.org/10.1016/j.atech.2024.100515)；Araus 等人 2018，[*Translating High-Throughput Phenotyping into Genetic Gain*](https://doi.org/10.1016/j.tplants.2018.02.001)。
+The sample papers shown here are CC BY 4.0: Williams et al. 2024, [*Leaf only SAM*](https://doi.org/10.1016/j.atech.2024.100515); Araus et al. 2018, [*Translating High-Throughput Phenotyping into Genetic Gain*](https://doi.org/10.1016/j.tplants.2018.02.001). Translations were made by AI.

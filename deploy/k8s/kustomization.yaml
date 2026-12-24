@@ -21,4 +21,4 @@ configMapGenerator:
 images:
   - name: lantern
     newName: registry.example.com/lantern
-    newTag: "0.6.0"
+    newTag: "0.6.1"

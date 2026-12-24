@@ -5,7 +5,7 @@ kind: ConfigMap
 metadata:
   name: lantern-config
 data:
-  APP_VERSION: "0.6.0"          # 和 kustomization.yaml 的 newTag 一致
+  APP_VERSION: "0.6.1"          # 和 kustomization.yaml 的 newTag 一致
   # 登入模式（local / password / oidc / dev）；團隊部署預設推薦 password（首次開啟網頁建立管理員）
   AUTH_MODE: password
   ALLOW_USER_KEYS: "true"
