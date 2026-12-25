@@ -15,6 +15,7 @@ _MAYBE = set("万丑丰于云亘仆价伙余佣僞党准几凶划占厂厘台叶
 _SURE = {c for c in map(chr, range(0x4E00, 0xA000)) if c not in _MAYBE and _tw.convert(c) != c}
 _PART = re.compile(r"[\u4e00-\u9fff]+|\n|[^\u4e00-\u9fff\n]+")
 _HOLD = 24  # 連續的中文最多壓著這麼多字，畫面才不會等太久
+_WRONG = re.compile("(?P<馬鈴薯>[馬马](?:鈴{2,}|铃{2,})薯?)|(?P<卷積>捲積)")  # qwen4 常寫錯的詞：「馬鈴鈴薯」「馬鈴鈴資料集」「捲積神經網路」
 
 
 def _han(c: str) -> bool:
@@ -47,7 +48,7 @@ class Stream:
             if part == "\n":
                 self._raw = False
             elif _han(part[0]):
-                part = part if self._raw else self._run(part)
+                part = part if self._raw else self._run(_WRONG.sub(lambda m: m.lastgroup, part))
             elif part.rstrip().endswith("@"):
                 self._raw = True  # 「@找 …」是拿去搜尋論文的，簡體論文就要用簡體找
             out.append(part)

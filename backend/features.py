@@ -9,6 +9,7 @@ import asyncio
 import hmac
 import logging
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 from contextlib import aclosing
@@ -84,75 +85,158 @@ def translate_messages(paper: dict, selection: str) -> list:
 
 
 # ---------------- 對照翻譯：逐段翻譯，疊回原文位置 ----------------
-_MARK_RE = re.compile(r"<<(\d+)>>")
+_MARK_RE = re.compile(r"<<([^<>]+)>>")
+
+
+def _bare(mark: str) -> str:
+    """比對標記用：模型會把連字（ﬁ）拆開、改大小寫和標點。"""
+    return re.sub(r"\W+", "", unicodedata.normalize("NFKC", mark)).casefold()
 
 
 def _translatable(text: str) -> bool:
-    """頁碼、單一符號、純公式不翻，保留原文。"""
-    return len(text) >= 4 and len(re.findall(r"[A-Za-z]{2,}", text)) >= 2
+    """頁碼、公式、名稱（CNN、AlexNet、DINOv2-LoRA）、單位不翻，保留原文：至少要有一個普通的字。"""
+    return bool(re.search(r"(?<![A-Za-z])(?:[A-Z][a-z]{2,}|[a-z]{4,})(?![A-Za-z])", text))
+
+
+_AGAIN_RE = re.compile(r"(\S{2,20}?)\1{3,}|([一-鿿])\2{2,}")
+_LOOP_RE = re.compile(r"([^\W\d_]\S{0,19}?)\1{19,}$")
+
+
+def _stuck(tr: str, text: str) -> bool:
+    """模型卡住，一直重複同幾個字。原文本來就這樣的（目錄的點點）不算。"""
+    return bool(_AGAIN_RE.search(tr)) and not _AGAIN_RE.search(text)
+
+
+def _from_next_door(tr: str, text: str) -> bool:
+    """譯文裡有不是出自自己原文的年份、數值，或原文有、譯文一個都沒有：模型併掉一段之後錯位了，寫的是隔壁那段。"""
+    tr, text = (re.sub(r"\[[\d\s,،、;；–-]+\]", " ", t) for t in (tr, text))  # 文獻編號的逗號會被當成千分位
+    said, own = reading._claimed(tr), reading._printed(text)
+    return not all(reading._there(n, own) for n in said) if said else bool(own)
+
+
+_ASIDE_RE = re.compile(r"""\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|「[^「」]*」|"[^"]*"|“[^“”]*”|«[^«»]*»|https?://\S+|\S+@\S+""")
+_LONE_RE = re.compile(r"(?<![A-Za-zÀ-ɏ./_])(?<![\x00-ɏ]-)(?<![A-Za-z] )[a-z]{4,}(?![A-Za-zÀ-ɏ/_-]|\.\w| [A-Za-z])")
+_ENGLISH_RE = re.compile(r"\b(?:respectively|could|would|should|which|however|therefore|those|their|another|many)\b", re.I)
+
+
+def _mixed(tr: str) -> bool:
+    """譯文裡夾著沒翻的英文字（「改進could增進」），或韓文、中文裡冒出假名。括號和引號裡附的原文、好幾個字連成的名稱不算。"""
+    tr = _ASIDE_RE.sub(" ", tr)
+    letters = [c for c in tr if c.isalpha()]
+    other = [c for c in letters if c > "ɏ"]
+    kana, hangul = (sum(a <= c <= z for c in other) for a, z in ("ぁヺ", "가힣"))
+    if kana and (hangul or kana < len(other) * .1):  # 日文不會有韓文字，假名至少占一成
+        return True
+    # 德文、西文用的也是這些字母，只能認英文才有的字
+    return bool(_ENGLISH_RE.search(tr) or len(other) > len(letters) * .2 and _LONE_RE.search(tr))
 
 
 async def stream_block_translation(paper: dict, blocks: list[dict]) -> AsyncIterator[dict]:
-    """把一頁的文字區塊分批翻譯，每翻完一段就 yield {"i": 區塊序號, "tr": 譯文}。
+    """把一頁的文字區塊分批翻譯，每翻完一段就 yield {"i": 區塊序號, "tr": 譯文}。已經有譯文的不再翻。
 
-    要模型照 <<編號>> 標記逐段輸出（比要它輸出 JSON 穩定：譯文裡有引號、反斜線也不會壞），
-    邊串流邊切：看到下一個 <<k>> 就代表上一段翻完了。
+    要模型照 <<標記>> 逐段輸出（比要它輸出 JSON 穩定：譯文裡有引號、反斜線也不會壞），
+    邊串流邊切：看到下一個標記就代表上一段翻完了。
     """
-    todo = [(i, b["text"]) for i, b in enumerate(blocks) if _translatable(b["text"])]
-    batches, cur, size = [], [], 0
-    for item in todo:  # 每批約 2500 字元，譯文才不會超過 max_tokens
-        if cur and size + len(item[1]) > 2500:
-            batches.append(cur)
-            cur, size = [], 0
-        cur.append(item)
-        size += len(item[1])
-    if cur:
-        batches.append(cur)
+    # 標記 → 哪幾塊。段落的標記是編號；格子和標籤用自己的字，因為又短又多，模型併掉兩格之後，後面全部錯一位也看不出來
+    # （真的發生過：68 格的表錯了 34 格）。一樣的標籤只翻一次
+    todo: dict[str, list[int]] = {}
+    for i, b in enumerate(blocks):
+        if not b.get("tr") and _translatable(b["text"]):
+            todo.setdefault(re.sub(r"<[^<>]*>|[<>]", "", b["text"]).strip() or str(i) if b.get("cell") else str(i), []).append(i)
+    text = lambda tag: blocks[todo[tag][0]]["text"]
+    cell = lambda tag: bool(blocks[todo[tag][0]].get("cell"))
+    batches, size = [], 0
+    for tag in sorted(todo, key=cell):  # 段落和標籤分開送；每批約 2500 字元，譯文才不會超過 max_tokens
+        if not batches or size + len(text(tag)) > 2500 or cell(tag) != cell(batches[-1][0]):
+            batches.append([])
+            size = 0
+        batches[-1].append(tag)
+        size += len(text(tag))
 
+    # 標籤太短，看不出是哪個領域的字（「Instance」有三分之一翻成「執行緒」）：連同這一頁的圖說一起給
+    captions = " ".join(b["text"] for b in blocks if not b.get("cell") and re.match(r"(?:fig|tab)(?:ure|le|\.)?\s*\d", b["text"], re.I))[:600]
     queue: asyncio.Queue = asyncio.Queue()
+    english = lang.code(llm.current_cfg()["target_lang"]) == "en"
+    again: set[str] = set()  # 有寫、但不能用的（卡住、夾著英文）：只重問它自己，而且溫度調高，不然多半又卡在同一個地方
 
-    def ask(batch: list[tuple[int, str]]) -> AsyncIterator[str]:
-        src = "\n\n".join(f"<<{i}>> {t}" for i, t in batch)
-        return llm.stream_chat([
+    async def ask(tags: list[str], **kw) -> AsyncIterator[str]:
+        src = "\n\n".join(f"<<{t}>> {text(t)}" for t in tags)
+        about = f"\n背景，不用翻：這些字出自 {_fence(paper, captions)}" if captions and cell(tags[0]) else ""
+        tail, fresh = "", 0
+        async with aclosing(llm.stream_chat([
             {"role": "system", "content": prompts.system("blocks")},
-            {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}\n\n要翻譯的段落：\n{_fence(paper, src)}"},
-        ], task="translate", max_tokens=4096)
+            {"role": "user", "content": f"背景，不用翻：這是論文 {_fence(paper, paper['meta']['title'])}{about}\n\n要翻譯的段落：\n{_fence(paper, src)}"},
+        ], task="translate", max_tokens=4096, **kw)) as stream:
+            async for piece in stream:
+                yield piece
+                tail, fresh = (tail + piece)[-400:], fresh + len(piece)
+                if fresh > 40:  # 每 40 個字看一次
+                    fresh = 0
+                    if _LOOP_RE.search(tail):  # 「鈴鈴鈴鈴…」：不等它寫到字數上限
+                        return
 
-    async def one(i: int, text: str) -> None:
-        """只送一段：不可能併錯，沒寫標記也知道是哪一段。"""
-        out = "".join([x async for x in ask([(i, text)])]).strip()
-        m = _MARK_RE.match(out)
-        # 沒照標記寫的時候，常常自己加一行標題，或把標記寫壞（「>>17 」）
-        tr = out[m.end():].strip() if m else re.sub(rf"^(?:#+ [^\n]*\n+|[<>]+\s*{i}\s*>*\s*|{i}\s*>+\s*)", "", out)
-        if tr:
-            await queue.put({"i": i, "tr": tr})
+    async def put(tag: str, tr: str, alone: bool = False) -> bool:
+        if cell(tag) and (m := re.search(r"\s*[(（\[]([^()（）\[\]]+)[)）\]]\s*$", tr)) and _bare(m[1]) == _bare(tag):
+            tr = tr[:m.start()]  # 「백본(Backbone)」：格子裡放不下附的原文，字會縮到看不清楚
+        if not tr.strip() or not alone and _from_next_door(tr, text(tag)):  # 只有標記沒有內容、錯位，都算漏
+            return False
+        if _stuck(tr, text(tag)):
+            again.add(tag)
+            return False
+        for i in todo[tag]:
+            await queue.put({"i": i, "tr": tr.strip()})
+        if not alone and not cell(tag) and not english and _mixed(tr):  # 先給看，重問有結果才換掉
+            again.add(tag)
+            return False
+        return True
 
-    async def run(batch: list[tuple[int, str]]):
+    async def one(tag: str) -> None:
+        """只送一段：不可能併錯，沒寫標記也知道是哪一段。卡住就再問，最多三次。"""
+        for _ in range(3):
+            said, i, mark = "".join([x async for x in ask([tag], **({"temperature": .8} if tag in again else {}))]).strip(), todo[tag][0], ""
+            # 沒照標記寫的時候，常常自己加一行標題，或把標記寫壞（「>>17 」）
+            out = "" if _MARK_RE.search(said) else re.sub(rf"^(?:#+ [^\n]*\n+|[<>]+\s*{i}\s*>*\s*|{i}\s*>+\s*)", "", said)
+            for m in _MARK_RE.finditer(said):  # 標記偶爾寫兩次，或寫完又自己改一份：留最後那份
+                mark, out = m[1], _MARK_RE.split(said[m.end():])[0].strip() or out
+            # 標籤還會只回翻好的標記（「<<健康植株 (0.98)>>」）
+            if await put(tag, mark if not out and cell(tag) and _bare(mark) != _bare(tag) else out, alone=True) or tag not in again:
+                return
+
+    async def several(batch: list[str]) -> list[str]:
+        """整批問一次，收到一段就送出一段。回傳漏掉的。"""
+        tags, buf, got = {_bare(t): t for t in batch}, "", set()
+
+        async def take(mark: str, tr: str) -> None:
+            if (t := tags.get(_bare(mark))) and await put(t, tr):  # 標記是模型寫的，不是這一批的不收
+                got.add(t)
+        async for piece in ask(batch):
+            buf += piece
+            marks = list(_MARK_RE.finditer(buf))
+            if len(marks) >= 2:  # 倒數第二個標記之前的段落都完整了
+                for a, b in zip(marks, marks[1:]):
+                    await take(a.group(1), buf[a.end(): b.start()])
+                buf = buf[marks[-1].start():]
+        last = ""
+        if m := _MARK_RE.match(buf.strip()):
+            await take(m[1], buf.strip()[m.end():])
+            last = tags.get(_bare(m[1]), "")
+        if _LOOP_RE.search(buf) and last in batch:  # 卡在這一段就停了，後面的還沒輪到：再整批問
+            at = batch.index(last) + 1
+            return [t for t in batch[:at] if t not in got] + (await several(batch[at:]) if batch[at:] else [])
+        return [t for t in batch if t not in got]
+
+    async def run(batch: list[str]):
         try:
             if config.LLM_MOCK:
-                for i, t in batch:
-                    await queue.put({"i": i, "tr": f"（MOCK 譯文）{t[:60]}"})
+                for t in batch:
+                    await put(t, f"（MOCK 譯文）{text(t)[:60]}", alone=True)
                 return
-            ids, buf, got = dict(batch), "", set()
-
-            async def put(k: int, tr: str) -> None:
-                if k in ids and tr.strip():  # 編號是模型寫的，不是這一批的不收；只有標記沒有內容也算漏
-                    got.add(k)
-                    await queue.put({"i": k, "tr": tr.strip()})
-            async for piece in ask(batch):
-                buf += piece
-                marks = list(_MARK_RE.finditer(buf))
-                if len(marks) >= 2:  # 倒數第二個標記之前的段落都完整了
-                    for a, b in zip(marks, marks[1:]):
-                        await put(int(a.group(1)), buf[a.end(): b.start()])
-                    buf = buf[marks[-1].start():]
-            m = _MARK_RE.match(buf.strip())
-            if m:
-                await put(int(m.group(1)), buf.strip()[m.end():])
-            # 模型偶爾把兩段併成一段、提早停，或整批不寫標記（中文很少，其他語言約 1.5%）：漏掉的和它前面那段，各自重翻
-            for n, (i, text) in enumerate(batch):
-                if i not in got or n + 1 < len(batch) and batch[n + 1][0] not in got:
-                    await one(i, text)
+            # 模型偶爾把兩段併成一段、提早停，或整批不照格式寫（中文很少，其他語言約 1.5%）：漏掉的重翻
+            lost = await several(batch)
+            if len(lost) > 3 and cell(lost[0]):
+                lost = await several(lost)  # 標籤一次就是幾十個，先再整批問一次
+            # 剩下的單獨問。漏掉的段落連同前面那段，因為可能併在那裡
+            await asyncio.gather(*(one(t) for t, after in zip(batch, [*batch[1:], None]) if t in lost or after in lost and after not in again and not cell(t)))
         except Exception as e:
             await queue.put({"error": llm.explain(e)})
         finally:

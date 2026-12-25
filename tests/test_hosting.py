@@ -110,3 +110,15 @@ def test_api_docs_are_not_public_and_missing_pages_look_like_ours(client):
     assert r.status_code == 404 and r.json() == {"detail": "Not Found"}
     html = (FRONTEND / "404.html").read_text(encoding="utf-8")
     assert not re.search(r'(?:src|href)="(?!/|https://)', html)  # 網址有好幾層時，相對路徑會找不到
+
+
+def test_every_file_names_the_same_version():
+    """docker compose 照這裡的版號下載現成的映像：漏改一個，大家就停在舊版。"""
+    read = lambda f: (config.ROOT / f).read_text(encoding="utf-8")  # noqa: E731
+    want = re.search(r'^version = "(.+)"', read("pyproject.toml"), re.M)[1]
+    for f, where in {
+        "backend/config.py": r'"APP_VERSION", "([^"]+)"', "docker-compose.yml": r"ghcr\.io/frog8174/lantern:(\S+)", "CHANGELOG.md": r"\A.*?\n## \[(\d[^\]]*)\]",
+        "deploy/k8s/configmap.yaml": r'APP_VERSION: "([^"]+)"', "deploy/k8s/kustomization.yaml": r'newTag: "([^"]+)"', "docs/deploy.md": r"REGISTRY/lantern:(\S+)",
+        ".github/ISSUE_TEMPLATE/bug_report.yml": r"placeholder: v(\S+)",
+    }.items():
+        assert set(re.findall(where, read(f), re.S)) == {want}, f

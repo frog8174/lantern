@@ -1,6 +1,6 @@
 <p align="center"><a href="README.md">English</a> | <b>繁體中文</b></p>
 
-<p align="center"><img src="docs/assets/hero.webp" alt="Lantern：一盞馬燈照著靠在石頭上休息的薛西弗斯。把英文論文讀成你的語言，點一下，就能核對原文。" width="100%"></p>
+<p align="center"><img src="docs/assets/hero.webp" alt="Lantern：一盞馬燈照著靠在石頭上休息的薛西弗斯。讀論文，點一盞燈。英文翻成中文，點頁碼就看到原文。" width="100%"></p>
 
 <p align="center"><b>線上試用</b>，不用安裝（一篇論文，回答為預先錄製）<br><a href="https://frog8174.github.io/lantern/?lang=zh-TW">繁體中文</a> | <a href="https://frog8174.github.io/lantern/?lang=en">English</a> | <a href="https://frog8174.github.io/lantern/?lang=ja">日本語</a> | <a href="https://frog8174.github.io/lantern/?lang=ko">한국어</a> | <a href="https://frog8174.github.io/lantern/?lang=es">Español</a> | <a href="https://frog8174.github.io/lantern/?lang=de">Deutsch</a> | <a href="https://frog8174.github.io/lantern/?lang=ar">العربية</a></p>
 
@@ -8,21 +8,21 @@
   <a href="https://github.com/frog8174/lantern/releases"><img src="https://img.shields.io/github/v/release/frog8174/lantern" alt="最新版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a></p>
 
-**Lantern 把英文論文變成你的語言，而且每個回答都能點回原文核對。** 上傳一篇 PDF，就可以左右對照翻譯、畫重點、寫筆記，也可以直接問它問題。回答會附頁碼，點一下，原文那一段就會亮起來。
+**Lantern 把英文論文翻成中文，AI 的每個回答都能點回原文核對。** 上傳一篇 PDF，就可以左右對照翻譯、畫重點、寫筆記，也可以直接問它問題。回答會附頁碼，點一下，原文那一段就會亮起來。
 
 它裝在你自己的電腦或伺服器上，要用哪一家的 AI 模型由你決定。
 
 <p align="center"><img src="docs/assets/shot-answer.webp" alt="右邊的回答列出準確率差距並標 p.4，左邊原文第 4 頁的表 1 亮起來" width="100%">
 <br><sub>真的畫面、真的回答（qwen4，6.2 秒）：點「p.4」，原文的表 1 就亮起來。示範論文見<a href="#授權">最後</a>。</sub></p>
 
-<p align="center"><img src="docs/assets/shot-languages.webp" alt="同一頁論文翻成日文、韓文、西班牙文和阿拉伯文，圖和版面留在原位" width="100%">
-<br><sub>同一頁，四種語言。可以翻成 23 種，圖表留在原位；阿拉伯文、波斯文、希伯來文從右邊排。</sub></p>
+<p align="center"><img src="docs/assets/shot-languages.webp" alt="同一頁論文翻成日文、韓文、西班牙文和阿拉伯文，兩張表和長條圖都留在原位" width="100%">
+<br><sub>同一頁，四種語言。可以翻成 23 種，表格和圖都留在原位；阿拉伯文、波斯文、希伯來文從右邊排。</sub></p>
 
 ## 它幫你做什麼
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/shot-translate.webp" alt="左邊原文、右邊同一頁的中文譯文，圖表和版面位置不變"><br><b>左右對照翻譯</b><br>圖表留在原位，打開哪頁翻哪頁。選一句原文，譯文的那一句也會亮。</td>
+<td width="50%" valign="top"><img src="docs/assets/shot-translate.webp" alt="左邊原文、右邊同一頁的中文譯文，兩張表、長條圖和版面都不變"><br><b>左右對照翻譯</b><br>圖表留在原位，打開哪頁翻哪頁。選一句原文，譯文的那一句也會亮。</td>
 <td width="50%" valign="top"><img src="docs/assets/shot-wiki.webp" alt="研究主題的 Wiki 頁：田間高通量表型分析"><br><b>把一組論文整理成 Wiki</b><br>每個概念一頁，說法附出處。可以自己改，改過的不會被蓋掉；也可以跨論文提問。</td>
 </tr>
 <tr>
@@ -62,7 +62,7 @@ docker compose up -d
 2. 右上角選單 →「管理後台」→「模型」：選服務商、貼金鑰、按「測試連線」、儲存。OpenAI、Claude、Gemini、OpenRouter、DeepSeek、Ollama、vLLM 都有範本。
 3. 上傳一篇 PDF，開始問。
 
-- 第一次要先建映像（約 770 MB），會等幾分鐘。更新：`git pull && docker compose up -d --build`。問一題大約送出 7 千 token；翻譯只算你打開的頁。
+- 第一次會下載現成的映像（約 200 MB）。更新：`git pull && docker compose up -d`；自己改過程式就加 `--build`。問一題大約送出 7 千 token；翻譯只算你打開的頁。
 - 還沒有金鑰，只想看介面：建一個 `.env`，寫 `LLM_MOCK=true`。
 - 預設只有這台電腦連得到。要給別人用，請先看[團隊部署](#團隊部署)。
 
@@ -75,7 +75,7 @@ docker compose up -d
 ## 先知道的限制
 
 - 論文自己寫錯或造假，模型會照信。
-- 格子裡會換行的表格認不好；翻譯表格時會變成一行行的文字。
+- 格子裡會換行的表格，問答時常讀錯。整張是圖片的圖，裡面的字不會翻，可以框起來問 AI。
 - 掃描檔要另外設定 OCR 模型才讀得到字。
 - 介面只有中文和英文。回答和翻譯有 23 種語言（預設照瀏覽器），中文以外的還沒請母語的人看過。
 - 只有 qwen4 完整量過，其他服務商是照規格接的。瀏覽器只測過 Chrome。

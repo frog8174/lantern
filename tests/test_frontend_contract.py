@@ -103,3 +103,28 @@ def test_wiki_titles_put_chinese_first():
     code = fn[:fn.index("\n}\n") + 3] + f"console.log(JSON.stringify({json.dumps(list(want))}.map(splitTitle)))"
     out = subprocess.run(["node", "-e", code], capture_output=True, encoding="utf-8", check=True).stdout
     assert json.loads(out) == list(want.values())
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="要有 node")
+def test_pages_and_passages_are_scaled_to_fit_the_screen():
+    js = (ROOT / "frontend/app.js").read_text(encoding="utf-8")
+    line = next(x for x in js.splitlines() if x.startswith("const fitScale = "))
+    want = {
+        (348, 595): 0.58,  # 手機直放、A4：一整頁寬
+        (788, 595): 1.2,  # 橫放就放得下平常的大小，不再放大
+        (332, 250): 1.2,  # 雙欄論文的一段
+        (332, 470): 0.7,  # 單欄的一段比較寬，整行都要看得到
+        (348, 960): 0.36,  # 投影片
+        (348, 2384): 0.25,  # 海報：再小就看不出是什麼了
+    }
+    code = f"{line}\nconsole.log(JSON.stringify({json.dumps([list(k) for k in want])}.map(([room, w]) => fitScale(room, w))))"
+    out = subprocess.run(["node", "-e", code], capture_output=True, encoding="utf-8", check=True).stdout
+    assert json.loads(out) == list(want.values())
+    assert all(s * w <= room for (room, w), s in zip(want, want.values()) if s > 0.25)  # 不會超出畫面
+
+
+def test_the_shortcut_list_matches_the_keys_that_work():
+    html, js = ((ROOT / f"frontend/{f}").read_text(encoding="utf-8") for f in ("index.html", "app.js"))
+    listed = set(re.findall(r"<kbd>([A-Z])</kbd>", html[html.index('<details id="keys"'):].split("</details>")[0]))
+    handled = set(re.findall(r'(\w): "', re.search(r"const act = \{(.*?)\}\[e\.key", js)[1])) | set(re.findall(r'e\.key\.toLowerCase\(\) !== "(\w)"', js))
+    assert listed == {k.upper() for k in handled}

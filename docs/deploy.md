@@ -15,12 +15,14 @@ Ingress（Traefik，TLS）
 - **Pod 重啟**：背景工作會中斷，已完成的部分（已翻的頁、已整理的論文）保留，重按會續做。
 - **映像唯讀**：只有 `/data`（PVC）與 `/tmp`（emptyDir）可寫；以 uid 10001 執行，drop 所有 capabilities。
 
-## 1. 建映像
+## 1. 映像
+有現成的：`ghcr.io/frog8174/lantern`，0.6.2 起每一版都有，`amd64` 和 `arm64` 都能用。把 `deploy/k8s/kustomization.yaml` 的 `images.newName` 改成它就好；沒改的話 Pod 會停在 `ImagePullBackOff`。
+
+改過程式、或叢集連不到外網，就自己建，`newName／newTag` 改成你推上去的那個：
 ```bash
-docker build -t REGISTRY/lantern:0.6.1 .
-docker push REGISTRY/lantern:0.6.1
+docker build -t REGISTRY/lantern:0.6.2 .
+docker push REGISTRY/lantern:0.6.2
 ```
-目前**沒有公開映像**，要自己建。建好後把 `deploy/k8s/kustomization.yaml` 的 `images.newName／newTag` 改成同一個；沒改的話 Pod 會停在 `ImagePullBackOff`。
 
 
 ## 2. 登入模式設定（password 或 OIDC）

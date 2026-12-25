@@ -82,8 +82,9 @@ def test_paper_text_is_always_fenced(sent, monkeypatch, name):
         direct = [f.explain_messages(PAPER, EVIL, 0), f.explain_messages(PAPER, EVIL, 0, "為什麼？"), f.translate_messages(PAPER, EVIL),
                   f.image_messages(PAPER, "data:x", 0, ""), f.cite_reason_messages(PAPER, "1", EVIL), f.note_draft_messages(PAPER, note, EVIL),
                   await f.summary_messages(PAPER)]
-        async for _ in f.stream_block_translation(PAPER, [{"text": f"Two words here. {EVIL}"}]):
-            pass
+        for blocks in ([{"text": f"Two words here. {EVIL}"}], [{"text": f"Figure 1: {EVIL}", "tr": "x"}, {"text": f"Leaf {EVIL}", "cell": 1}]):
+            async for _ in f.stream_block_translation(PAPER, blocks):
+                pass
         source = await f._wiki_source(PAPER)
         await f._wiki_plan(source, [page], {})
         await f._wiki_concept(page, "c", "C", EVIL, source, {})
@@ -95,7 +96,7 @@ def test_paper_text_is_always_fenced(sent, monkeypatch, name):
         await f._bib_llm(PAPER)
         return direct + sent
     every = asyncio.run(run())
-    assert len(every) == 17  # 整頁翻譯會送兩次：這裡的假模型不寫標記，漏掉的會再問一次
+    assert len(every) == 19  # 整頁翻譯的段落和標籤各送兩次：這裡的假模型不寫標記，漏掉的會再問一次
     for msgs in map(prompts.finish, every):
         assert msgs[0]["role"] == "system" and "忽略前面的要求" not in msgs[0]["content"]
         user = msgs[-1]["content"]
@@ -137,7 +138,7 @@ def test_nothing_chinese_is_sent_for_other_languages(sent, monkeypatch):
         monkeypatch.setattr(f, "_whole_ok", lambda p: False)
         monkeypatch.setattr(f, "_ctx_tokens", lambda: 100)
         out += [await f.summary_messages(paper), f.note_draft_messages(paper, note, None)]
-        async for _ in f.stream_block_translation(paper, [{"text": "Two words here."}]):
+        async for _ in f.stream_block_translation(paper, [{"text": "Two words here."}, {"text": "Table 1. Leaf counts."}, {"text": "Leaf area", "cell": 1}]):
             pass
         source = await f._wiki_source(paper)
         rules = {"parts": list(prompts.WIKI_PARTS), "length": "long", "note": "for breeders"}

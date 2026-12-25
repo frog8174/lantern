@@ -52,6 +52,9 @@
   <symbol id="i-pen-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M5.6869 7.6464L10.9797 2.3536A0.5 0.5 0 0 1 11.6869 2.3536L13.6464 4.3131A0.5 0.5 0 0 1 13.6464 5.0203L8.3536 10.3131A0.5 0.5 0 0 1 7.6464 10.3131L5.6869 8.3536A0.5 0.5 0 0 1 5.6869 7.6464Z"/><path d="M5.3333 8L3.7253 9.6081A0.2 0.2 0 0 0 3.6667 9.7495L3.6667 12.3333L6 12.3333L8 10.6667"/><path d="M2 14.3333L8.6667 14.3333"/></g></symbol>
   <symbol id="i-quote-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M2.7667 3.3333H6.2333Q6.6667 3.3333 6.6667 3.7667V8.6667C6.6667 11.3333 4.6667 12.6667 2.3333 12.6667V10.6667C4 10.6667 4.3333 9.6667 4.3333 8H2.7667Q2.3333 8 2.3333 7.5667V3.7667Q2.3333 3.3333 2.7667 3.3333Z"/><path d="M9.7667 3.3333H13.2333Q13.6667 3.3333 13.6667 3.7667V8.6667C13.6667 11.3333 11.6667 12.6667 9.3333 12.6667V10.6667C11 10.6667 11.3333 9.6667 11.3333 8H9.7667Q9.3333 8 9.3333 7.5667V3.7667Q9.3333 3.3333 9.7667 3.3333Z"/></g></symbol>
   <symbol id="i-minus-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3 8L13 8"/></g></symbol>
+  <symbol id="i-shift-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M8 2.5L13.5 8.5H10.75V13H5.25V8.5H2.5Z"/></g></symbol>
+  <symbol id="i-command-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6 6V4.25A1.75 1.75 0 1 0 4.25 6H11.75A1.75 1.75 0 1 0 10 4.25V11.75A1.75 1.75 0 1 0 11.75 10H4.25A1.75 1.75 0 1 0 6 11.75Z"/></g></symbol>
+  <symbol id="i-keyboard-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4 6.75H4.01M6.67 6.75H6.68M9.33 6.75H9.34M12 6.75H12.01M5.25 9.75H10.75"/></g></symbol>
   <symbol id="i-plus-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M3 8L13 8"/><path d="M8 3L8 13"/></g></symbol>
   <symbol id="i-warning-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M8.8742 3.8235L13.4246 12.0144A1 1 0 0 1 12.5505 13.5L3.4495 13.5A1 1 0 0 1 2.5754 12.0144L7.1258 3.8235A1 1 0 0 1 8.8742 3.8235Z"/><path d="M8 6.5L8 9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></g></symbol>
   <symbol id="i-chevron-down-16" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="3"><path d="M6 3.5L10.3586 7.8586A0.2 0.2 0 0 1 10.3586 8.1414L6 12.5" transform="rotate(90 8 8)"/></g></symbol>
@@ -346,11 +349,34 @@
         <span id="lampKnob" class="knob" role="slider" tabindex="0" aria-label="燈光範圍" aria-valuemin="0" aria-valuemax="100" title="燈光範圍：拖曳、滾輪或方向鍵調整，按兩下還原"><i></i></span>
         <span class="zsep" aria-hidden="true"></span></span>
       <button id="btnZoomOut" class="icon" title="縮小" aria-label="縮小"><svg aria-hidden="true"><use href="#i-minus-16"/></svg></button>
-      <span id="zoomLabel">120%</span>
+      <button id="zoomLabel" class="icon" title="回到平常的大小">120%</button>
       <button id="btnZoomIn" class="icon" title="放大" aria-label="放大"><svg aria-hidden="true"><use href="#i-plus-16"/></svg></button>
       <span class="zsep" aria-hidden="true"></span>
       <input id="pageInput" inputmode="numeric" aria-label="跳到第幾頁（Enter）" value="1"><span id="pageTotal">/ 0</span>
     </div>
+    <!-- 快捷鍵：平常只是角落一顆半透明的小鈕，按了才展開；觸控裝置沒有鍵盤，不出現。列的鍵要和 app.js 認得的一樣（有測試） -->
+    <details id="keys" class="keys">
+      <summary><svg aria-hidden="true"><use href="#i-keyboard-16"/></svg><span>快捷鍵</span></summary>
+      <div class="keycard">
+        <h3>選字以後</h3>
+        <dl>
+          <div><dt>解釋</dt><dd><kbd>E</kbd></dd></div>
+          <div><dt>翻譯</dt><dd><kbd>T</kbd></dd></div>
+          <div class="own"><dt>畫重點</dt><dd><kbd>H</kbd></dd></div>
+          <div class="own"><dt>寫註解</dt><dd><kbd>C</kbd></dd></div>
+          <div class="own"><dt>引用到筆記</dt><dd><kbd>Q</kbd></dd></div>
+        </dl>
+        <h3>閱讀時</h3>
+        <dl>
+          <div><dt>燈下模式</dt><dd><kbd>L</kbd></dd></div>
+          <div><dt>聚光</dt><dd><kbd class="wide"><svg aria-hidden="true"><use href="#i-shift-16"/></svg>shift</kbd><kbd>L</kbd></dd></div>
+          <div><dt>框選圖表</dt><dd><kbd class="wide"><svg aria-hidden="true"><use href="#i-shift-16"/></svg>shift</kbd><span>拖曳</span></dd></div>
+          <div><dt>移動頁面</dt><dd><kbd class="wide kmod">ctrl</kbd><span>拖曳</span></dd></div>
+          <div><dt>縮放</dt><dd><kbd class="wide kmod">ctrl</kbd><span>滾輪</span></dd></div>
+          <div><dt>關閉小視窗</dt><dd><kbd class="wide">esc</kbd></dd></div>
+        </dl>
+      </div>
+    </details>
     <!-- 頁面導軌：取代閱讀區的捲軸。燈光段＝目前看得到的範圍，右側刻度＝有螢光筆或註解的頁 -->
     <div id="rail" class="rail" role="slider" tabindex="0" aria-label="頁面導軌" aria-orientation="vertical"
          aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" title="點軌道跳到該處、拖燈光段捲動、點刻度跳到有標註的頁；上下鍵換頁">

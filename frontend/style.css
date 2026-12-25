@@ -255,7 +255,7 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
 /* ---- PDF 閱讀區：閱讀區 + 右側頁面導軌 + 右下角縮放／頁碼 ---- */
 .stage { position: relative; display: flex; min-width: 0; min-height: 0; }
 /* 捲軸藏起來，由頁面導軌代替；滾輪、觸控板、鍵盤照常捲動這一欄 */
-.viewer { flex: 1; min-width: 0; overflow: auto; position: relative; padding: 28px 0 90px; scrollbar-width: none; }
+.viewer { flex: 1; min-width: 0; overflow: auto; position: relative; padding: 28px 0 90px; scrollbar-width: none; touch-action: pan-x pan-y; }  /* 兩指縮放由 app.js 處理 */
 .viewer::-webkit-scrollbar { display: none; }
 /* 並排兩頁常比閱讀區寬：只露出橫向捲軸，直向仍由頁面導軌代替。
    Chrome/Safari 走 ::-webkit-scrollbar（直向寬 0）；Firefox 無法分軸，兩向都會出現細捲軸 */
@@ -268,10 +268,32 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
   background: var(--panel); border: 1px solid var(--rule-strong); border-radius: var(--radius); box-shadow: var(--shadow-float);
   font-variant-numeric: tabular-nums; }
 .zoomctl button.icon { min-width: 32px; min-height: 32px; padding: 0; justify-content: center; }
-#zoomLabel { min-width: 44px; text-align: center; color: var(--ink-2); font-size: 14px; }
+#zoomLabel { min-width: 44px; font-size: 14px; }
 .zsep { width: 1px; align-self: stretch; margin: 6px 6px; background: var(--rule); }
 #pageInput { width: 40px; min-height: 28px; padding: 2px 4px; text-align: center; background: var(--desk); font-variant-numeric: tabular-nums; }
 #pageTotal { color: var(--ink-2); font-size: 14px; margin-left: 4px; white-space: nowrap; }
+/* 快捷鍵：角落的半透明小鈕，展開成一張小卡。鍵帽照 Mac 鍵盤：圓角、底邊一點厚度，修飾鍵是符號加小寫字 */
+.keys { --glass: 70%; --soft: color-mix(in srgb, var(--ink) 80%, transparent); --cap: #FFF; --cap-edge: rgba(35, 33, 30, .2); --cap-top: #FFF; position: absolute; left: 16px; bottom: 16px; z-index: 6; }
+:root[data-theme="dark"] .keys, .night[data-view="reader"] .keys { --glass: 82%; --cap: #59544C; --cap-edge: rgba(0, 0, 0, .55); --cap-top: rgba(255, 255, 255, .14); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .keys { --glass: 82%; --cap: #59544C; --cap-edge: rgba(0, 0, 0, .55); --cap-top: rgba(255, 255, 255, .14); } }
+.keys summary, .keycard { background: color-mix(in srgb, var(--panel) var(--glass), transparent); border: 1px solid color-mix(in srgb, var(--rule-strong) 45%, transparent);
+  backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5); }
+.keys summary { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; list-style: none; cursor: pointer;
+  font: 400 13px/1 var(--font-tool); color: var(--soft); transition: color .15s var(--ease), background-color .15s var(--ease); }
+.keys summary::-webkit-details-marker { display: none; } .keys summary svg { width: 16px; height: 16px; }
+.keys summary:is(:hover, :focus-visible), .keys[open] summary { color: var(--ink); background: color-mix(in srgb, var(--panel) 92%, transparent); }
+.keycard { position: absolute; left: 0; bottom: calc(100% + 8px); width: max-content; min-width: 224px; max-height: calc(100vh - 170px); overflow: auto; padding: 12px 14px;
+  border-radius: 12px; box-shadow: var(--shadow-float); color: var(--ink); font-family: var(--font-tool); }
+.keycard h3 { margin: 0 0 4px; font: 500 12px/20px var(--font-tool); color: var(--soft); } .keycard dl { margin: 0; } .keycard dl + h3 { margin-top: 12px; }
+.keycard dl > div { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 32px; font-size: 14px; }
+.keycard dd { display: flex; align-items: center; gap: 4px; margin: 0; } .keycard dd span { margin-left: 2px; font-size: 13px; color: var(--soft); }
+.keys kbd { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--cap); color: var(--ink);
+  box-shadow: 0 0 0 .5px var(--cap-edge), 0 1.5px 0 var(--cap-edge), 0 2px 4px rgba(0, 0, 0, .08), inset 0 .5px 0 var(--cap-top); font: 500 13px/1 -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; }
+.keys kbd.wide { font-size: 11px; padding: 0 7px; } .keys kbd svg { width: 12px; height: 12px; }
+/* 燈下模式：左邊是燈、底下是稜線，所以跟著縮放列放右上，平常一樣淡掉 */
+.night[data-view="reader"] .keys { left: auto; right: 16px; top: 60px; bottom: auto; } .night[data-view="reader"] .keycard { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; }
+.night[data-view="reader"] .keys:not([open], :hover, :has(:focus-visible)) { opacity: .55; }
+@media (hover: none), (max-width: 699px) { .keys { display: none; } }
 /* 頁面導軌：細軌、燈光段＝看得到的範圍（旁邊是目前頁碼）、右側刻度＝有標註的頁 */
 .rail { flex: none; position: relative; width: 52px; margin: 22px 4px 22px 0; cursor: pointer; touch-action: none; user-select: none;
   border-radius: var(--radius-sm); }
@@ -294,9 +316,10 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
 /* 頁距跟著倍率（--zs = 倍率 / 1.2，JS 設）：縮放預覽是整片 transform，頁距也被放大；
    定案後若頁距回到固定 px，紙張之間會跳一下 */
 #pages { display: flex; flex-direction: column; align-items: safe center; gap: calc(28px * var(--zs, 1)); }
-/* 畫面外的頁跳過排版與繪製：拖曳右欄、縮放視窗時只重排看得到的頁（數千個文字層 span）。
-   高度由 JS 設 contain-intrinsic-height＝頁高，捲動位置與跳頁不受影響 */
-.prow { display: flex; gap: calc(18px * var(--zs, 1)); content-visibility: auto; }
+.prow { display: flex; gap: calc(18px * var(--zs, 1)); }
+/* 畫面外的頁跳過文字：拖曳右欄、縮放時只重排看得到的（一頁上百個 span）。
+   不能設在整列：瀏覽器會記住那一列以前的大小，縮小後位置全錯。這兩層的大小跟著頁框，不用它記 */
+.textLayer, .trLayer { content-visibility: auto; }
 /* 陰影的偏移、模糊也跟著倍率（--zs），縮放預覽和定案後才不會一深一淺 */
 .page, .twin { position: relative; background: white; flex: none;
   box-shadow: 0 calc(1px * var(--zs, 1)) calc(2px * var(--zs, 1)) var(--page-sh1), 0 calc(8px * var(--zs, 1)) calc(22px * var(--zs, 1)) var(--page-sh2); }
@@ -372,7 +395,7 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
 
 /* 管理者檢視別人的論文（docs/admin.md）：橫幅釘在上方；會寫進擁有者內容的控制項收起來（後端也會回 403） */
 #roBanner { position: sticky; top: 0; z-index: 6; color: var(--ink); border-color: var(--warn); }
-body.ro :is(#chatForm, #chatClear, #btnHighlight, .tabs [data-tab="notebook"], #selBar .hlwrap, .notes :is(.del, .quote, .resume),
+body.ro :is(.keys .own, #chatForm, #chatClear, #btnHighlight, .tabs [data-tab="notebook"], #selBar .hlwrap, .notes :is(.del, .quote, .resume),
   :is(#selBar, #ctxMenu) :is([data-act="comment"], [data-act="highlight"], [data-act="quote"])) { display: none !important; }
 
 /* PDF.js 文字層：透明文字疊在 canvas 上，讓你可以選取 */
@@ -386,12 +409,20 @@ body.ro :is(#chatForm, #chatClear, #btnHighlight, .tabs [data-tab="notebook"], #
 /* 翻譯層：疊加模式蓋在原文頁上（滑過變透明看原文）；並排模式畫在右邊的譯文頁 */
 .trLayer { position: absolute; inset: 0; z-index: 3; display: none; }
 #pages.tr-overlay .page .trLayer, .twin .trLayer { display: block; }
-.trb { position: absolute; overflow: hidden; line-height: 1.38; color: #23211E; font-family: var(--font-body);
+.trb { position: absolute; line-height: 1.38; color: #23211E; font-family: var(--font-body);
   transition: opacity .15s; }
 .trb:not(.done) { background: repeating-linear-gradient(90deg, rgba(232,184,92,.10) 0 40%, rgba(232,184,92,.26) 50%, rgba(232,184,92,.10) 60% 100%);
   background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
-.trb.done { background: #FBF9F4; box-shadow: 0 0 0 2px #FBF9F4; }
+/* 底色墊在所有譯文的下面：PDF 裡上下兩段的框常疊到半行，不然後一段的底色會蓋住前一段的最後一行 */
+.trb.done:not(.cell)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #FBF9F4; box-shadow: 0 0 0 2px #FBF9F4; }
 .trb.tight { line-height: 1.2; }  /* 放不下時先收行距（app.js 的 fitText） */
+/* 表格的一格、圖上的標籤：底色跟著原圖（--paper），左右多蓋一點點，斜體字才不會露出來 */
+.trb.done.cell { line-height: 1.1; align-content: center; background: var(--paper, #fff); box-shadow: 1px 0 0 var(--paper, #fff), -1px 0 0 var(--paper, #fff); }
+.trb.done.cell.one { white-space: nowrap; }
+.trb.done.cell.many { text-wrap: balance; }
+.trb.done.cell.mid { text-align: center; }
+.trb.done.cell.wide { box-sizing: content-box; padding-inline-end: 1em; }
+.trb.done.cell.wide.mid { padding-inline: .5em; translate: -.5em; }
 .page .trb.done:hover { opacity: .06; }
 /* 並排模式：選到的段落在譯文頁亮燈光框 */
 .trb.done.lit { box-shadow: 0 0 0 2px #FBF9F4, 0 0 0 3.5px var(--lamp);
@@ -431,8 +462,8 @@ body.night[data-view="reader"] { --desk: #171513; --panel: #1F1C19; --leaf: #2A2
   transform: translate(calc(var(--sx) - 16.6667%), calc(var(--sy) - 16.6667%));
   background: radial-gradient(circle at center, #FFFBF0, #FFF3DC calc(var(--spot) * .72), #C9B189 calc(var(--spot) * 1.02), #5A4F40 calc(var(--spot) * 1.3), #24201B calc(var(--spot) * 1.65)); }
 .spot #night > :is(.nshade, .nlamp, .nrod) { display: none; } .spot .nspot { display: block; }
-.night.spot[data-view="reader"] :is(.ridge, .top, .zoomctl) { opacity: .16; transition: opacity .3s var(--ease); } .night.spot[data-view="reader"] .ridge { opacity: 0; }  /* 稜線疊在紙上，留著會蓋到字 */
-.night.spot[data-view="reader"] :is(.ridge, .top, .zoomctl):is(:hover, :focus-visible, :has(:focus-visible, .turning, [open])) { opacity: 1; }
+.night.spot[data-view="reader"] :is(.ridge, .top, .zoomctl, .keys:not([open])) { opacity: .16; transition: opacity .3s var(--ease); } .night.spot[data-view="reader"] .ridge { opacity: 0; }  /* 稜線疊在紙上，留著會蓋到字 */
+.night.spot[data-view="reader"] :is(.ridge, .top, .zoomctl, .keys):is(:hover, :focus-visible, :has(:focus-visible, .turning, [open])) { opacity: 1; }
 /* 燈的種類與旋鈕：只在燈下模式出現 */
 .lampctl { display: none; align-items: center; gap: 8px; padding-left: 4px; } .night[data-view="reader"] .lampctl { display: flex; }
 .lampctl .seg { border: 0; padding: 0; } .lampctl .seg button { min-height: 32px; padding: 0 10px; }

@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from backend import config, llm, prompts, zh
+from backend import config, db, llm, prompts, zh
 from tests.conftest import sse  # noqa: F401  （確保測試環境變數先載入）
 
 SIMPLE = "这个方法不需要任何训练数据，后续会加入干燥处理的叶片图像，在平台里复制实验。头发与发展随着时间变化。"
@@ -29,9 +29,9 @@ def test_correct_traditional_is_never_touched(text):
 
 
 def test_the_docs_survive():
-    """拿整份中文文件當樣本：除了刻意寫的簡體例子，其他都不能變。"""
+    """拿整份中文文件當樣本：除了刻意寫的簡體和錯字的例子，其他都不能變。"""
     text = "\n".join(f.read_text(encoding="utf-8") for f in sorted((config.ROOT / "docs").glob("*.md")))
-    lines = [ln for ln in text.splitlines() if not any(c in zh._SURE for c in ln)]
+    lines = [ln for ln in text.splitlines() if not any(c in zh._SURE for c in ln) and not zh._WRONG.search(ln)]
     assert len(lines) > 1000
     assert [ln for ln in lines if zh.convert(ln) != ln] == []
 
@@ -52,6 +52,8 @@ def test_a_search_request_keeps_the_papers_own_characters():
 
 
 def test_only_prose_tasks_are_converted(monkeypatch):
+    db.init()  # 這個檔單獨跑時還沒有資料表
+
     async def fake(*a, **k):
         for piece in re.findall(".{1,3}", SIMPLE):
             yield piece
@@ -64,3 +66,11 @@ def test_only_prose_tasks_are_converted(monkeypatch):
     assert not changed & {"highlight", "outline", "bib", "ocr", "align", "plan", "keywords", "search"}  # 要照原文的
     monkeypatch.setattr(llm, "current_cfg", lambda cfg=None, real=llm.current_cfg: {**real(cfg), "target_lang": "简体中文"})
     assert ask("chat") == SIMPLE  # 目標語言是簡體就不換
+
+
+def test_words_the_model_keeps_getting_wrong():
+    """qwen4 寫「馬鈴薯」時常多一個「鈴」、少一個「薯」：182 萬字的譯文裡有 34 處，都是這個詞，有一句每次都錯。"""
+    out = zh.Stream()
+    assert "".join([*(out.feed(p) for p in ("此", "新型", "馬", "鈴", "鈴", "薯", "資料", "集", "，在葉片", "馬", "鈴", "鈴", "資料集上")), out.end()]) == "此新型馬鈴薯資料集，在葉片馬鈴薯資料集上"
+    assert zh.convert("馬鈴薯、風鈴鈴聲") == "馬鈴薯、風鈴鈴聲"
+    assert zh.convert("捲積神經網路把影像捲起來") == "卷積神經網路把影像捲起來"  # 454 處有 246 處寫成「捲積」

@@ -17,8 +17,8 @@ It runs on your own computer or server, with the AI model you choose.
 <p align="center"><img src="docs/assets/shot-answer-en.webp" alt="On the right, an answer with a comparison table marked p.4; on the left, Table 1 on page 4 of the paper is lit" width="100%">
 <br><sub>A real screen and a real answer (qwen4, 4.8 seconds). Click “p.4” and Table 1 lights up. The sample papers are credited <a href="#license">at the end</a>.</sub></p>
 
-<p align="center"><img src="docs/assets/shot-languages.webp" alt="The same page of a paper in Japanese, Korean, Spanish and Arabic, with the figures and layout in place" width="100%">
-<br><sub>One page, four of the 23 languages. Figures stay where they are; Arabic, Persian and Hebrew run right to left.</sub></p>
+<p align="center"><img src="docs/assets/shot-languages.webp" alt="The same page of a paper in Japanese, Korean, Spanish and Arabic, with two tables and a chart in place" width="100%">
+<br><sub>One page, four of the 23 languages. Tables and figures stay where they are; Arabic, Persian and Hebrew run right to left.</sub></p>
 
 ## What it does
 
@@ -67,7 +67,7 @@ docker compose up -d
 2. In the menu at the top right, open **Admin console**, then **Models**. Pick a provider, paste your key, press **Test connection**, and save. OpenAI, Claude, Gemini, OpenRouter, DeepSeek, Ollama and vLLM have presets.
 3. Upload a PDF and ask something. Translations follow your browser's language; the globe at the top right changes it.
 
-- The first start builds an image of about 770 MB, which takes a few minutes. To update: `git pull && docker compose up -d --build`. A question sends about 7 thousand tokens, and only pages you open are translated.
+- The first start downloads an image of about 200 MB. To update: `git pull && docker compose up -d`. Changed the code yourself? Add `--build`. A question sends about 7 thousand tokens, and only pages you open are translated.
 - No key yet? Put `LLM_MOCK=true` in a `.env` file to look around.
 - Only this computer can reach it by default. To share it, read [For a team](#for-a-team) first.
 
@@ -80,7 +80,7 @@ docker compose up -d
 ## Know the limits first
 
 - If a paper is wrong or made up, the model will believe it.
-- Tables with wrapped cells are often misread, and translated tables become lines of text.
+- Tables with wrapped cells are often misread when you ask about them. Words inside a picture are not translated, but you can crop it and ask.
 - Scanned papers need a separate OCR model.
 - The interface is in English and Chinese. Answers come in 23 languages, but no native speaker has reviewed most of them yet: [tell us](https://github.com/frog8174/lantern/issues) what reads wrong.
 - Only qwen4 has been fully measured, and only Chrome has been tested.

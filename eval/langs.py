@@ -29,7 +29,7 @@ _HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]+")
 
 def strays(text: str, code: str) -> list[str]:
     """不該出現的中文字。日文、簡體、繁體本來就有漢字：只抓那個語言的字集裡沒有的字。"""
-    text = re.sub(r"\[\[[^\]]*\]\]|<<\d+>>", "", text)
+    text = re.sub(r"\[\[[^\]]*\]\]|<<[^<>]*>>", "", text)
     charset = {"ja": "cp932", "zh-CN": "gb2312", "zh-TW": "big5"}.get(code)
     if not charset:
         return _HAN.findall(text)

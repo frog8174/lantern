@@ -81,6 +81,11 @@ def test_the_page_answers_by_itself():
     assert out["open"]["url"] == "x" and out["open"]["disableStream"]  # 不然 Chrome 要等整份 PDF 下載完才畫得出第一頁
 
 
-def test_index_still_has_the_line_build_sh_looks_for():
-    html = (DEMO.parent / "frontend" / "index.html").read_text(encoding="utf-8")
-    assert html.count('<script src="boot.js"') == 1
+@pytest.mark.skipif(not shutil.which("sh"), reason="要有 sh")
+def test_the_built_page_loads_the_demo_and_has_a_picture_for_shared_links(tmp_path):
+    subprocess.run(["sh", "demo/build.sh", tmp_path.as_posix()], cwd=DEMO.parent, check=True, timeout=60)
+    head = (tmp_path / "index.html").read_text(encoding="utf-8").split("</head>")[0]
+    assert head.count('<script src="demo.js">') == 1 and head.index("demo.js") < head.index("boot.js")
+    assert head.count('property="og:image"') == 1
+    picture = re.search(r'property="og:image" content="https://frog8174\.github\.io/lantern/([^"]+)"', head)[1]  # 要寫完整網址，App 才抓得到
+    assert 10_000 < (tmp_path / picture).stat().st_size < 300_000

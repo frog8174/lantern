@@ -163,3 +163,38 @@ Wiki 頁的標題：
 數字也讀不懂別的寫法。法文回答寫「AP50 73,9」，舊的核對把它讀成 739，在論文上找不到，就標「待查」；波斯文的「۷۳.۱」、LaTeX 的「0{,}74」也是。現在都換成同一種寫法再比，剩下被標的都是真的：頁碼標錯，或模型自己算出來的差距。
 
 原始檔：`eval/results/raw/langs/`，`before-a.json`（以前）、`english-8.json`（現在）、`numbers.json`（數字核對）。
+
+## 11. 表格和流程圖翻完就散掉
+PDF 常把表格的一列、流程圖同一排的方塊存成同一塊字。整塊一起翻，譯文只能攤成一條蓋回去。現在一格一格翻，放回原本的位置，底色和字色照原圖。
+
+![同一頁，以前和現在](assets/case-cells.webp)
+
+圖：[Araus 等人（2018）](https://doi.org/10.1016/j.tplants.2018.02.001)圖 1、[Williams 等人（2024）](https://doi.org/10.1016/j.atech.2024.100515)表 1、[Jiang 和 Li（2020）](https://doi.org/10.34133/2020/4152816)圖 4，都是 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，中文由 AI 翻譯。
+
+拆細之後才看見的另一個錯：翻對了，卻放在隔壁那格。《Convolutional Neural Networks…》表 2 有 68 格，`Counting plant/plant` 和下一行的 `organs in still images` 被併成一格，之後全部往後移：
+
+| 原文 | 錯位時 | 現在 |
+|---|---|---|
+| Sliding window | 合成資料增強 | 滑動視窗 |
+| Synthetic data augmentation | 語意分割 | 合成資料增廣 |
+| Plant development | 影像序列與影片中植物／植物器官計數 | 植物發育 |
+
+參考文獻頁在 0.6.1 就有同樣的問題，因為每一條被切成好幾截：
+- **原文**：annotations using adversarial unsupervised domain adaptation, in: Proceedings of the IEEE/CVF…
+- **以前**：科學與植物育種中的應用，iScience 24 (1) (2021) 101890. [16] J.A. Vayssade……（這是下一截）
+
+原始檔：`eval/results/cells.json`、`eval/results/slip.json`。
+
+## 12. 最後一行被蓋住，夾著沒翻的字
+![譯文的最後一行和手機畫面，以前和現在](assets/case-reading.webp)
+
+圖：[Williams 等人（2024）](https://doi.org/10.1016/j.atech.2024.100515)第 1、4、5 頁，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，由 AI 翻譯。手機是電腦上模擬的尺寸。
+
+| 語言 | 以前 | 現在 |
+|---|---|---|
+| 中文 | 葉片分割技術的改進**could**增進其與人工量測資料之間的關係 | 葉片分割技術的改進**有可能**提升與人工數據之間的關係 |
+| 中文 | 對此新型**馬鈴鈴薯**資料集分割的影響 | 對此新型**馬鈴薯**資料集分割的影響 |
+| 韓文 | 수동 주석과**closely** 일치하여 | 수동 주석과 **매우 가깝게** 일치하여 |
+| 韓文 | 이 방법을 그 기반**として** 사용할 수 있을 것이다 | 이 방법을 그 **기반으로** 사용할 수 있을 것이다 |
+
+原始檔：`eval/results/reader.json`、`eval/results/raw/langs/mixed.json`。

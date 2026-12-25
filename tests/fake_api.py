@@ -31,9 +31,9 @@ def _err(status: int, msg: str):
 
 
 def _answer(prompt: str) -> str:
-    marks = re.findall(r"<<(\d+)>>", prompt)
+    marks = re.findall(r"<<([^<>]+)>>", prompt)
     if marks:  # 對照翻譯：照標記逐段回
-        return "\n\n".join(f"<<{m}>> 第{m}段譯文" for m in marks)
+        return "\n\n".join(f"<<{m}>> 第{m.split()[0]}段譯文" for m in marks)
     if "novelty" in prompt and "JSON" in prompt:  # 自動標註：從原文挑一句「逐字照抄」
         sents = [s.strip() for s in re.split(r"(?<=\.)\s+", prompt)
                  if 60 < len(s.strip()) < 200 and "JSON" not in s and "：" not in s]
