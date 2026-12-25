@@ -1,0 +1,91 @@
+{
+ "說明": "展示論文第 6 頁（參考文獻），真的 qwen4，每種語言各翻 4 次。譯文裡的英文詞和數字對不上自己的原文、卻對得上隔壁的，算錯位（docs/evaluation.md G9）",
+ "語言": {
+  "繁體中文": {
+   "段落": 92,
+   "0.6.1 錯位": 21,
+   "現在錯位": 0,
+   "0.6.1 的例子": [
+    {
+     "原文": "detection scheme using Segment Anything Model (SAM), Icarus (2023) 115797. [3] R. Guo, L. ",
+     "譯文": "分割，收錄於：IEEE/CVF 國際計算機視覺會議論文集，2021。[4] K. He, G. Gkioxari, P. Dollár, R. Girshick，Mask R-CN"
+    },
+    {
+     "原文": "segmentation, in: Proceedings of the IEEE/CVF International Conference on Computer Vision,",
+     "譯文": "國際計算機視覺會議論文集，2017。[5] He, S., R. Bao, J. Li, P.E. Grant and Y. Ou (2023)。「Segment-Anything"
+    },
+    {
+     "原文": "Whitehead, A.C. Berg and W.Y. Lo (2023). \"Segment anything.\" arXiv preprint. [8] D. Kuznic",
+     "譯文": "分割與計數任務的資料增強，收錄於：IEEE/CVF 計算機視覺與圖形模式識別會議工作坊論文集，2019。[12] Z. Li, R. Guo, M. Li, Y. Chen, G."
+    }
+   ]
+  },
+  "Deutsch": {
+   "段落": 92,
+   "0.6.1 錯位": 10,
+   "現在錯位": 0,
+   "0.6.1 的例子": [
+    {
+     "原文": "detection scheme using Segment Anything Model (SAM), Icarus (2023) 115797. [3] R. Guo, L. ",
+     "譯文": "segmentation, in: Proceedings of the IEEE/CVF International Conference on Computer Vision,"
+    },
+    {
+     "原文": "Whitehead, A.C. Berg and W.Y. Lo (2023). \"Segment anything.\" arXiv preprint. [8] D. Kuznic",
+     "譯文": "die Pflanzenphenotypisierung (plant phenotyping), Comput. Electron. Agric. 176 (2020) 1056"
+    },
+    {
+     "原文": "segmentation and counting tasks in rosette plants, in: Proceedings of the IEEE/CVF confere",
+     "譯文": "S. Mahamad, I. Tlili, Ein neuartiges Framework zur Erkennung von Kartoffelblattkrankheiten"
+    }
+   ]
+  },
+  "日本語": {
+   "段落": 92,
+   "0.6.1 錯位": 9,
+   "現在錯位": 0,
+   "0.6.1 的例子": [
+    {
+     "原文": "Whitehead, A.C. Berg and W.Y. Lo (2023). \"Segment anything.\" arXiv preprint. [8] D. Kuznic",
+     "譯文": "植物表現型解析のためのコンピュータビジョン技術のレビュー、Comput. Electron. Agric. 176 (2020) 105672。[10] R. Mahum, H. "
+    },
+    {
+     "原文": "segmentation and counting tasks in rosette plants, in: Proceedings of the IEEE/CVF confere",
+     "譯文": "S. Mahamad, I. Tlili, 効率的な深層学習モデルを用いたジャガイモ葉疾患検出のための新規フレームワーク、"
+    },
+    {
+     "原文": "plant phenotyping, Comput. Electron. Agric. 176 (2020) 105672. [10] R. Mahum, H. Munir, Z.",
+     "譯文": "Human and Ecological Risk Assessment: An International Journal 29 (2) (2023) 303–326。[11] "
+    }
+   ]
+  },
+  "العربية": {
+   "段落": 92,
+   "0.6.1 錯位": 2,
+   "現在錯位": 0,
+   "0.6.1 的例子": [
+    {
+     "原文": "detection scheme using Segment Anything Model (SAM), Icarus (2023) 115797. [3] R. Guo, L. ",
+     "譯文": "في: أوراق مؤتمر IEEE/CVF الدولي للحاسوب والرؤية (IEEE/CVF International Conference on Comp"
+    },
+    {
+     "原文": "segmentation, in: Proceedings of the IEEE/CVF International Conference on Computer Vision,",
+     "譯文": "الدولي للحاسوب والرؤية، 2017. [5] He, S., R. Bao, J. Li, P.E. Grant and Y. Ou (2023). \"دقة"
+    }
+   ]
+  }
+ },
+ "標籤的三種寫法（500 個標籤 × 中、德，整批問一次）": {
+  "<<原文>> 譯文（現在）": {
+   "對得回來": "1000/1000",
+   "秒": 11.7
+  },
+  "原文 => 譯文": {
+   "對得回來": "618/1000",
+   "秒": 24.3
+  },
+  "<<編號 原文>> 譯文": {
+   "對得回來": "669/1000",
+   "秒": 39.8
+  }
+ }
+}

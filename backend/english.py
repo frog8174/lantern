@@ -72,7 +72,9 @@ Use the terms that are standard in the field, with the original in brackets wher
 Keep the paragraphs and section headings. Output only the translation.""",
     "blocks": """Task: translate the passages from the paper into {lang}.
 Use the terms that are standard in the field, with the original in brackets where it helps. Keep formulas, variables, citation numbers and figures as they are.
-Each passage starts with <<number>>: copy the mark, one passage for one passage, merging and dropping none. Output only the translation.""",
+Names of models, methods and datasets (SAM, Mask R-CNN) stay in Latin letters, exactly as printed.
+A passage of only a few words is a table cell or a label in a figure: keep it as short as possible, without the original in brackets.
+Each passage starts with a <<mark>>: copy the whole mark, then write the translation of that passage. One passage for one passage, merging and dropping none. Output only the marks and the translations.""",
     "align": """Task: A and B are the same passage, one the original and one its translation. Find the part of B that says what the quote says.
 Output only that part, without quotation marks or comments. If there is none, output nothing.""",
     "ocr": """Task: transcribe this page of a paper into Markdown, completely.
@@ -149,7 +151,7 @@ _FRAMES = [(re.compile(a, re.M | re.S), b) for a, b in (
     (r"先前針對這段的對話（請接續）：", "Earlier conversation about this passage (continue from it):"), (r"^使用者的提問：", "The reader asks: "),
     (r"請解釋這段。", "Please explain this passage."), (r"請解釋這張圖或公式。", "Please explain this figure or formula."),
     (r"使用者在第 (\d+) 頁選取了這段：", r"The reader selected this passage on page \1:"), (r"使用者框選了第 (\d+) 頁的這個區域。", r"The reader cropped this area of page \1."),
-    (r"^背景，不用翻：這是論文 ", "Background, not to be translated. This is the paper "), (r"^要翻譯的段落：", "Passages to translate:"),
+    (r"^背景，不用翻：這是論文 ", "Background, not to be translated. This is the paper "), (r"^背景，不用翻：這些字出自 ", "Background, not to be translated. These words come from "), (r"^要翻譯的段落：", "Passages to translate:"),
     (r"^A：$", "A:"), (r"^B：$", "B:"), (r"^引文：$", "Quote:"),
     # 問答
     (r"（接下來每個問題會附上相關內容）", "(Each question below comes with the relevant content)"),

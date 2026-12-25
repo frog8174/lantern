@@ -913,17 +913,20 @@ async def translate_blocks(pid: str, uid: Uid, body: PageIn):
 
 async def _block_translation(p: dict, page: int) -> AsyncIterator[str]:
     pid, key, kind = p["id"], str(page), prompts.kind("block_translation")  # 翻到一半換語言：還是存在開始時的那種
-    cached = db.cache_get(pid, kind, key)
-    if cached:
+    cached = db.cache_get(pid, kind, key) or []
+    if cached and "cell" in cached[0]:
         yield json.dumps({"blocks": cached}, ensure_ascii=False)
         return
-    blocks = [{"bbox": b.bbox, "text": b.text, "size": b.size}
-              for b in await asyncio.to_thread(pdf_parse.page_blocks, _pdf_path(pid), page)]
+    old = {b["text"]: b["tr"] for b in cached if b.get("tr")}  # 0.6.1 以前翻的頁，表格是整塊翻的：段落沿用，只翻拆出來的格子
+    blocks = [{"bbox": b.bbox, "text": b.text, "size": b.size, "cell": b.cell} | {k: v for k, v in (("bg", b.bg), ("fg", b.fg), ("tr", old.get(b.text))) if v}
+              for b in await asyncio.to_thread(pdf_parse.page_blocks, _pdf_path(pid), page) if not b.cell or features._translatable(b.text)]
     yield json.dumps({"blocks": blocks}, ensure_ascii=False)
     failed = False
     async for item in features.stream_block_translation(p, blocks):
         if "error" in item:
             failed = True
+            if old:
+                continue  # 段落都還在，表格先看原文；下次打開再試
         else:
             blocks[item["i"]]["tr"] = item["tr"]
         yield json.dumps(item, ensure_ascii=False)

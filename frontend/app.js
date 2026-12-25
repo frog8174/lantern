@@ -50,7 +50,7 @@ const AUTO = { "auto:novelty": T("新穎"), "auto:method": T("方法"), "auto:re
 
 const S = {
   paper: null, pdf: null, scale: 1.2, pages: [], annotations: [], figures: [], refs: [],
-  current: 0, observer: null, cropping: false, chatBusy: false,
+  current: 0, observer: null, cropping: false, chatBusy: false, fit: true,  // fit：還沒自己縮放過，畫面寬度變了就跟著調
   trMode: "off", tr: {}, trQueue: [], trBusy: false,  // 翻譯：tr[頁] = 區塊陣列
   hlColor: "yellow",
   filter: { colors: new Set([...COLORS, "custom"]), who: "all", autoKinds: new Set(Object.keys(AUTO)), labels: true, q: "" },
@@ -365,6 +365,7 @@ async function openPaper(id) {
     S.firstPage();
     throw e;
   }
+  if (innerWidth < 700) { S.scale = homeScale(); S.fit = true; }  // 手機：每篇打開都是一整頁寬
   buildPages();
   renderInfo();
   renderActivity();
@@ -409,7 +410,6 @@ function buildPages() {
   S.paper.page_sizes.forEach(([w, h], i) => {
     const row = document.createElement("div");
     row.className = "prow";
-    row.style.containIntrinsicHeight = `${h * S.scale}px`;  // 畫面外的列跳過排版（content-visibility），仍佔正確高度
     const size = `width:${w * S.scale}px;height:${h * S.scale}px`;
     row.innerHTML = `<div class="page" data-page="${i}" style="${size}"><div class="hlLayer"></div><div class="selLayer"></div>
         <div class="pno">${i + 1} / ${S.paper.num_pages}</div></div>
@@ -692,7 +692,11 @@ rail.addEventListener("pointerdown", (e) => {
 }));
 // 視窗或面板寬度變了：scrollHeight 跟著變，刻度位置要重算
 let railRaf = 0;
-new ResizeObserver(() => { if (!railRaf) railRaf = requestAnimationFrame(() => { railRaf = 0; drawRail(); }); }).observe(viewerEl);
+new ResizeObserver(() => { if (!railRaf) railRaf = requestAnimationFrame(() => {
+  railRaf = 0;
+  if (S.fit && viewerEl.clientWidth && S.pages.length === S.paper?.num_pages) homeZoom();  // 手機轉向
+  drawRail();
+}); }).observe(viewerEl);
 
 $("#pageInput").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !S.paper) return;
@@ -702,11 +706,26 @@ $("#pageInput").addEventListener("keydown", (e) => {
   e.target.blur();
 });
 
+/** 剛好放得進 room 的倍率：最大是平常的 120%，寧可小一點也不要超出去。 */
+const fitScale = (room, w) => Math.min(1.2, Math.max(0.25, Math.floor((room / w) * 100) / 100));
+/** 平常的大小：電腦 120%，手機一整頁寬；左右對照時兩頁剛好放得下。 */
+function homeScale() {
+  const w = Math.max(...S.paper.page_sizes.map(([pw]) => pw)), room = viewerEl.clientWidth;
+  if (S.trMode === "side") return Math.max(0.5, fitScale(room - (wideView.matches ? 142 : 62), 2 * w));  // 寬螢幕左邊多留 80 給標籤（--mgut）
+  return innerWidth < 700 ? fitScale(room, w) : 1.2;
+}
+function homeZoom() {
+  if (homeScale() !== S.scale) zoom(homeScale() / S.scale);
+  S.fit = S.trMode !== "side";
+}
+$("#zoomLabel").onclick = () => S.paper && homeZoom();
+
 /** 縮放；at = [clientX, clientY]：縮放後這一點底下仍是同一處內容（預設閱讀區中心）。
  *  不重建頁面（重建會讓標註、譯文、頁邊標籤消失一瞬間＝閃一下）：頁框直接改尺寸，
  *  文字層跟著 --scale-factor、標註與譯文是百分比定位；舊頁圖拉伸頂著，畫面上的頁再換成清晰版。 */
 function zoom(f, at) {
   if (!S.paper) return;
+  S.fit = false;
   const v = $("#viewer"), vr = v.getBoundingClientRect();
   const [cx, cy] = at || [vr.left + vr.width / 2, vr.top + vr.height / 2];
   // 錨點：游標底下（或最近）的那一頁，以及游標在頁內的比例位置
@@ -715,7 +734,7 @@ function zoom(f, at) {
   const hr = hit?.getBoundingClientRect();
   const fx = hr ? (cx - hr.left) / hr.width : 0, fy = hr ? (cy - hr.top) / hr.height : 0;
   const s0 = S.scale;
-  S.scale = Math.min(3, Math.max(0.5, +(S.scale * f).toFixed(2)));
+  S.scale = Math.min(3, Math.max(0.25, +(S.scale * f).toFixed(2)));
   if (S.scale === s0) return;
   clearCrop();  // 框選框是 px 定位，縮放後會錯位
   $("#pages").style.setProperty("--zs", S.scale / 1.2);
@@ -727,7 +746,6 @@ function zoom(f, at) {
       $$("canvas", host).forEach((c) => { c.style.width = c.style.height = "100%"; });
       $$(".trb.done", host).forEach((d) => { d.style.fontSize = `${parseFloat(d.style.fontSize) * k}px`; });
     }
-    pg.el.parentElement.style.containIntrinsicHeight = `${h * S.scale}px`;
     pg.el.style.setProperty("--scale-factor", S.scale);
     if (pg.rendered) { pg.stale = true; drawHighlights(i); }  // 頁邊標籤的引線是 px，要重畫
   });
@@ -775,7 +793,7 @@ function smoothZoom(f, cx, cy, delay = 160) {
     zoomAt = [cx, cy];
     wrap.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
   }
-  zoomPend = Math.min(3 / S.scale, Math.max(0.5 / S.scale, zoomPend * f));
+  zoomPend = Math.min(3 / S.scale, Math.max(0.25 / S.scale, zoomPend * f));
   wrap.style.transition = "transform .12s ease-out";
   wrap.style.transform = `scale(${zoomPend})`;
   wrap.classList.add("zooming");  // 紙外標籤字級固定，縮放中先淡出，定案後在新位置淡入
@@ -798,6 +816,15 @@ $("#viewer").addEventListener("wheel", (e) => {
   if (!(e.ctrlKey || e.metaKey) || !S.paper) return;
   e.preventDefault();
   smoothZoom(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);  // 一格滾輪（deltaY≈100）約 1.2 倍
+}, { passive: false });
+// 手機兩指縮放：只縮論文，工具列不動，放手後頁圖換成清楚的。兩指一按下就要攔，不然瀏覽器會放大整個畫面
+let pinch = 0;
+for (const type of ["touchstart", "touchmove"]) viewerEl.addEventListener(type, (e) => {
+  if (e.touches.length !== 2) return;
+  if (e.cancelable) e.preventDefault();
+  const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  if (type === "touchmove") smoothZoom(d / pinch, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+  pinch = d;
 }, { passive: false });
 // Ctrl／⌘＋拖曳：放大後頁面超出閱讀區時，抓著頁面移動（上下左右）
 $("#viewer").addEventListener("mousedown", (e) => {
@@ -1935,11 +1962,10 @@ function setTrMode(mode) {
   S.pages.forEach((_, i) => drawHighlights(i));  // 頁邊標籤的位置跟著並排與否換邊
   if (mode === "off") { S.trQueue = []; return; }
   if (mode === "side") {
-    // 兩頁並排放不下就自動縮小到剛好塞滿閱讀區寬度
-    const w = Math.max(...S.paper.page_sizes.map(([pw]) => pw)), room = $("#viewer").clientWidth - 48 - (wideView.matches ? 80 : 0);  // 80 = 左側標籤留白 --mgut
-    if (w * S.scale * 2 + 14 > room) {
+    S.fit = false;
+    if (S.scale > homeScale()) {  // 兩頁並排放不下就自動縮小到剛好塞滿閱讀區寬度
       const cur = S.current;
-      S.scale = Math.max(0.5, +((room - 14) / (2 * w)).toFixed(2));
+      S.scale = homeScale();
       buildPages();
       goToPage(cur);
       return;  // 新頁面畫出來時 renderPage 會自己補譯文頁
@@ -1986,9 +2012,9 @@ async function pumpTranslation() {
     });
     if (S.paper?.id === pid && S.tr[page]) { blocks.done = true; drawTranslation(page); }
     // 拿逐句對應表（不擋下一頁翻譯）；拿到後再把翻譯前就畫好的螢光筆補同步到譯文，能查表就不問 LLM
-    // 換過語言的，記著的那段在這份譯文裡找不到，也重找
+    // 換過語言的，記著的那段在這份譯文裡找不到，也重找；表格拆開後段落的編號會變，位置對不上的也重找
     if (S.paper?.id === pid) loadAlignMap(page).then(() => S.annotations
-      .filter((x) => x.page === page && (x.kind === "user" || AUTO[x.kind]) && !(x.align && blocks[x.align.block]?.tr?.includes(x.align.zh))).forEach(alignHighlight));
+      .filter((x) => x.page === page && (x.kind === "user" || AUTO[x.kind]) && !(x.align && blocks[x.align.block]?.tr?.includes(x.align.zh) && x.rects.some((r) => overlap(r, blocks[x.align.block].bbox)))).forEach(alignHighlight));
   } catch (e) {
     const pg = S.paper?.id === pid && e.name !== "AbortError" && S.pages[page];
     if (pg) {
@@ -2020,8 +2046,9 @@ function drawTranslation(page, idx) {
     const list = idx == null ? blocks.map((b, i) => [b, i]) : [[blocks[idx], idx]];
     if (idx == null) layer.innerHTML = "";
     for (const [b, i] of list) {
-      if (blocks.done && !b.tr) continue;  // 翻完了還沒譯文的是公式、頁碼這類刻意不翻的區塊：顯示原文
       let d = $(`.trb[data-i="${i}"]`, layer);
+      // 顯示原文的：翻完了還沒譯文的（公式、頁碼這類刻意不翻的區塊），和翻了還是一樣的格子（Mask R-CNN）
+      if ((blocks.done && !b.tr) || (b.cell && b.tr?.replace(/\s/g, "") === b.text.replace(/\s/g, ""))) { d?.remove(); continue; }
       if (!d) {
         d = document.createElement("div");
         d.className = "trb";
@@ -2030,9 +2057,24 @@ function drawTranslation(page, idx) {
         Object.assign(d.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`,
                                  width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
         d.title = b.text;  // 滑鼠停著可看原文
+        if (b.cell) {  // 表格的格子、圖上的標籤：看起來要像原本就印在那裡。左邊沒有和長短不同的字對齊，就是置中的
+          d.classList.add("cell", b.cell > 1 ? "many" : "one");
+          d.classList.toggle("mid", !blocks.some((o) => Math.abs(o.bbox[0] - x0) < .002 && Math.abs(o.bbox[2] - x1) > .004));
+          if (b.bg) d.style.setProperty("--paper", b.bg);
+          if (b.fg) d.style.color = b.fg;
+        } else {  // 框和下一段疊到的地方不寫字（padding 的 % 是照頁寬算）
+          const next = Math.min(y1, ...blocks.filter((o) => Math.min(x1, o.bbox[2]) - Math.max(x0, o.bbox[0]) > .01 && o.bbox[1] > (y0 + y1) / 2).map((o) => o.bbox[1])), [w, h] = S.paper.page_sizes[page];
+          d.style.paddingBottom = `${((y1 - next) * h / w) * 100}%`;
+        }
         layer.appendChild(d);
       }
-      if (b.tr) { d.textContent = b.tr; d.classList.add("done"); fitText(d, b.size); }
+      if (b.tr) {
+        d.textContent = b.tr;
+        d.classList.add("done");
+        if (!b.cell) d.style.overflow = "hidden";  // 量的時候才會把底部的 padding 算進去
+        fitText(d, b.size);
+        d.style.overflow = "";
+      }
     }
   }
   markTranslation(page);
@@ -2073,9 +2115,11 @@ function markTranslation(i) {
  *  德文、俄文比英文長三成，最小要跟著原文的字級，不能定死幾 px：縮小看的時候會整段切掉，放大也救不回來。 */
 function fitText(el, size = 10) {
   if (!el.offsetParent) return;  // 隱藏中的層量不到高度，等顯示時重畫
-  const put = (fs) => { el.style.fontSize = `${fs}px`; return el.scrollHeight <= el.clientHeight + 1; };
-  const full = Math.max(7, size * S.scale);
-  el.classList.remove("tight");
+  const cell = el.matches(".cell");  // 格子還要看寬度：只有一行的不換行，德文一個字就可能比格子長
+  const put = (fs) => { el.style.fontSize = `${fs}px`; return el.scrollHeight <= el.clientHeight + 1 && (!cell || el.scrollWidth <= el.clientWidth + 1); };
+  const px = size * S.scale, full = cell ? Math.min(Math.max(7, px), px * 1.18) : Math.max(7, px);  // 縮小看時不小於 7px；格子只有一行高，最多大一成八，整張表才會一樣大
+  el.classList.remove("tight", "wide");
+  if (cell && !put(full)) el.classList.add("wide");  // 「Test → 測試集」：格子之間至少隔 1.2 個字，左右多佔一個字也碰不到隔壁
   if (put(full)) return;
   el.classList.add("tight");
   if (put(full)) return;
@@ -2602,6 +2646,7 @@ $("#nbWide").onclick = () => {
 
 /* ---- 筆記：格式工具列、快捷鍵、斜線選單共用的動作 ---- */
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+if (MOD === "⌘") $$("#keys .kmod").forEach((k) => { k.innerHTML = `${icon("command-16")}command`; });
 /** 前後包標記（粗體、斜體、公式…）；已經包著就拿掉。 */
 function nbWrap(m) {
   const doc = nbGet(), [f, t] = nbSel(), n = m.length;
@@ -2905,6 +2950,10 @@ async function showSource(a) {
   const host = $(`.page[data-page="${page}"]`);
   if (seq !== sourceSeq || S.paper?.id !== pid || !host) return;
   for (const x of sourceMarks) x.replaceWith();  // 上一次亮的先收掉
+  if (innerWidth < 700 && rects.length) {  // 手機上一整頁的字太小：放大到這一段剛好放得進畫面
+    const s = fitScale(viewerEl.clientWidth - 16, S.paper.page_sizes[page][0] * Math.max(...rects.map((r) => r[2] - r[0])));
+    if (S.scale < s) zoom(s / S.scale);
+  }
   sourceMarks = rects.map(([x0, y0, x1, y1]) => {
     const d = document.createElement("div"); d.className = "found";
     d.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
@@ -2912,7 +2961,7 @@ async function showSource(a) {
     host.appendChild(d);
     return d;
   });
-  sourceMarks[0]?.scrollIntoView({ block: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
+  sourceMarks[0]?.scrollIntoView({ block: "center", inline: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
 }
 
 /* ---------------- 問這篇論文（「讀懂」分頁底部的聊天） ---------------- */
@@ -4066,9 +4115,9 @@ function armDelete(b) {
   }, 3000);
   return false;
 }
-// 收合選單（帳號、研究主題的其他動作）：點外面或按 Esc 收起；改名、刪除要在選單裡接著操作，所以點選單內不自動收
-addEventListener("pointerdown", (e) => $$("details.mnu[open]").forEach((d) => d.contains(e.target) || (d.open = false)));
-addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details.mnu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); }); });
+// 收合選單（帳號、研究主題的其他動作、快捷鍵）：點外面或按 Esc 收起；改名、刪除要在選單裡接著操作，所以點選單內不自動收
+addEventListener("pointerdown", (e) => $$("details:is(.mnu, .keys)[open]").forEach((d) => d.contains(e.target) || (d.open = false)));
+addEventListener("keydown", (e) => { if (e.key === "Escape") $$("details:is(.mnu, .keys)[open]").forEach((d) => { d.open = false; $("summary", d).focus(); }); });
 $("#userBox .menu").onclick = () => { $("#userBox").open = false; };
 // 主題：自動（跟系統）→ 淺色 → 深色；<head> 裡的小段程式在畫面出來前就套用
 const THEMES = { auto: T("自動（跟隨系統）"), light: T("淺色"), dark: T("深色") };

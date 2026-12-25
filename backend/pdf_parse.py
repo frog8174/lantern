@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict, dataclass, field
+from itertools import accumulate, groupby
 
 import numpy as np
 import pymupdf
@@ -24,6 +25,9 @@ class Block:
     text: str
     bbox: list[float]  # [x0, y0, x1, y1]，0~1
     size: float  # 平均字級，用來猜標題
+    cell: int = 0  # 表格的一格或圖上的標籤，有幾行字；0＝一般段落。只有對照翻譯（page_blocks）會分
+    bg: str = ""  # 格子和標籤印在什麼底色上、什麼顏色的字；空的＝白底黑字
+    fg: str = ""
 
 
 @dataclass
@@ -79,7 +83,156 @@ def _block_text(lines: list[dict]) -> str:
     cells = [r for r in rows if len(r) > 2 or len(r) == 2 and not _MARKER_RE.match(r[0])]
     if len(rows[0]) > 2 if len(rows) == 1 else len(cells) > 1 and len(cells) * 2 >= len(rows):
         return "\n".join(t for r in rows if (t := _clean(" | ".join(r)).strip("| ")))
+    return _joined(lines)
+
+
+def _joined(lines: list[dict]) -> str:
     return _clean("\n".join("".join(s["text"] for s in ln["spans"]) for ln in lines))
+
+
+_UP, _DOWN = .82, .34  # 字比基線高多少、低多少（以字級計）：六篇論文量到最低 0.29，上下兩列最擠隔 1.2
+
+
+def _over(a, b) -> float:
+    """兩個框左右重疊多少；負的是隔開多遠。"""
+    return min(a[2], b[2]) - max(a[0], b[0])
+
+
+_UNFINISHED_RE = re.compile(r"\b(?:and|or|of|for|the|in|on|with|by|to|from|via|per)$|[-–/&,]$")
+_GOES_ON_RE = re.compile(r"(?:and|or|of|for|to|by|from)\b")
+_ITEM_RE = re.compile(r"^(?:[(\[]?(?:\d{1,3}|[ivxlc]{1,4}|[A-Za-z])(?:\.\d{1,2})*[.)\]:]+|(?:\d{1,3}|[A-Z])(?:\.\d{1,2})+|\d{1,3}|[^\w\s])$")  # 1. [12] (a) 9.1 12 •
+
+
+def _same_label(a: str, b: str) -> int:
+    """下一行 b 是不是接著 a 說：2＝話沒講完（and、for、連字號），1＝只是小寫開頭，0＝不是。"""
+    if not all(re.search(r"[^\W\d_]{2}", t) for t in (a, b)) or b.startswith(("http", "www.")):
+        return 0
+    return 2 if _UNFINISHED_RE.search(a) or _GOES_ON_RE.match(b) else int(b[0].islower() and not a[0].islower())
+
+
+def _cells(lines: list[dict]) -> list[tuple[list[dict], bool]]:
+    """把 PDF 的一塊字分開：[(幾行字, 是不是格子), …]。一般段落就是原本那一塊。
+    表格的一列、流程圖同一排的方塊，PDF 常放在同一塊，圖說和下一段內文也常黏在一起；短的標籤和圖例也算格子。"""
+    text = lambda ln: "".join(s["text"] for s in ln["spans"]).strip()
+    size = lambda ln: max(ln["spans"], key=lambda s: len(s["text"].strip()))["size"]
+    base, left = lambda ln: ln["spans"][0]["origin"][1], lambda ln: ln["bbox"][0]
+    lines, rows = [ln for ln in lines if text(ln)], []
+    for ln in sorted(lines, key=base):  # 流程圖同一排的方塊，有的一行字、有的兩行，會差半行
+        if rows and base(ln) - base(rows[-1][-1]) < .9 * size(ln):
+            rows[-1].append(ln)
+        else:
+            rows.append([ln])
+
+    def item(r: list[dict]) -> bool:
+        """「1. 文字」是編號；隔得很遠的「12」「0.8」是兩格。"""
+        a, b = min(r, key=left), max(r, key=left)
+        return len(r) == 2 and bool(_ITEM_RE.match(text(a))) and left(b) - a["bbox"][2] < 3 * size(a)
+
+    def gaps(r: list[dict]) -> list[tuple]:
+        """這一列左右隔開的地方（0.8 個字以上）。"""
+        r = sorted(r, key=left)
+        out = [(x, left(ln)) for x, ln in zip(accumulate((ln["bbox"][2] for ln in r), max), r[1:]) if left(ln) - x > .8 * size(ln)]
+        return [] if item(r) else out
+
+    edge = max((ln["bbox"][2] for ln in lines), default=0)
+
+    def goes_on(r: list[dict], prev: list[dict]) -> bool:
+        """r 是同一段文字的下一行：左右有重疊；編號開頭、上一行又沒寫滿（或也是編號），就是新的一段。"""
+        end = max(ln["bbox"][2] for ln in prev)
+        return end > min(map(left, r)) and max(ln["bbox"][2] for ln in r) > min(map(left, prev)) and not (item(r) and (item(prev) or end < edge - 2 * size(r[0])))
+
+    def free(r: list[dict], spots: list[tuple]) -> float:
+        """這些空隙有幾成在 r 這一列也空著。"""
+        n = 0
+        for a, b in spots:
+            most = 0
+            for ln in sorted(r, key=left):
+                most, a = max(most, min(left(ln), b) - a), max(a, ln["bbox"][2])
+            n += max(most, b - a) > .8 * size(r[0])
+        return n / len(spots)
+
+    runs: list[list] = []  # [幾列, 最近一個有空隙的列, 幾列看起來像表格, 第幾段文字]
+    for r in rows:
+        g, above = gaps(r), runs[-1][1] if runs else []
+        spots = gaps(above) if above else []
+        if g and spots and min(free(r, spots), free(above, g)) >= .5:  # 空隙上下對得起來：同一張表
+            runs[-1] = [runs[-1][0] + [r], r, runs[-1][2] + 1, runs[-1][3]]
+        elif runs and not g and (free(r, spots) == 1 if spots else goes_on(r, runs[-1][0][-1])):  # 表格裡接著上一列的字，或同一段文字；縮在右邊的不會是內文
+            runs[-1][0].append(r)
+            runs[-1][2] += any(min(map(left, r)) > a for a, _ in spots)
+        else:
+            runs.append([[r], r if g else [], int(bool(g)), runs[-1][3] + (not g and not goes_on(r, runs[-1][0][-1])) if runs else 0])
+
+    def table(run: list) -> bool:
+        """左右對齊的內文偶爾也隔得開（量到最寬 2.7 個字），所以要有證據：上下對得齊、整塊就這一列、一半的列都隔開 1.2 個字，或隔了 4 個字。"""
+        wide = max(((b - a) / size(run[1][0]) for a, b in gaps(run[1])), default=0) if run[1] else 0
+        return run[2] > 1 or run[2] == 1 and (len(rows) == 1 or wide > 1.2 and len(rows) == 2 or wide > 4)
+    out: list[tuple[list[dict], bool]] = []
+    for (cut, _), group in groupby(runs, lambda run: (table(run), run[3])):
+        some = [r for run in group for r in run[0]]
+        ids = {id(ln) for r in some for ln in r}
+        part = [ln for ln in lines if id(ln) in ids]  # 照 PDF 原本的順序
+        n = [len(re.findall(r"[぀-ヿ㐀-鿿]|[^\s぀-ヿ㐀-鿿]+", " ".join(map(text, r)))) for r in some]  # 中文、日文一個字算一個
+        if not cut and (max(n) > (6 if len(n) == 1 else 4) or sum(n) > 16):
+            out.append((part, False))
+            continue
+        labels, last = [], []
+        for r in some:
+            for ln in r:  # 這一列只有這幾個字，又接得上面那格的話：那一格換行。其他的這裡看不出來，交給 _rejoin
+                up = [x for x in labels if len(r) == 1 and any(x[-1] is p for p in last) and _over(x[-1]["bbox"], ln["bbox"]) > 0 and _same_label(" ".join(map(text, x)), text(ln))]
+                up[-1].append(ln) if up else labels.append([ln])
+            last = r
+        out += [(x, True) for x in labels]
+    return out
+
+
+def _rejoin(blocks: list[Block], w: float, h: float) -> list[Block]:
+    """同一格裡換行、PDF 卻分在兩塊的字，接回來一起翻：「CNN meta-architecture for ↵ object detection」分開翻會翻錯。
+    只是小寫開頭的，隔壁那格也剛好在這兩行、而且第二行不是小寫，就是表格的兩列，不接。"""
+    cells = sorted((b for b in blocks if b.cell), key=lambda b: b.bbox[1])
+
+    def line(b: Block, last: bool) -> tuple:  # 第一行或最後一行的框（pt）
+        y0, y1 = b.bbox[1] * h, b.bbox[3] * h
+        return b.bbox[0] * w, y1 - (_UP + _DOWN) * b.size if last else y0, b.bbox[2] * w, y1 if last else y0 + (_UP + _DOWN) * b.size
+    level = lambda p, q, size: abs(p[1] - q[1]) < .3 * size
+    gone = set()
+    for b in cells:
+        q, left = line(b, False), [c for c in cells if c is not b and id(c) not in gone]
+        above = [a for a in left if abs(a.size - b.size) < .1 * b.size and -.2 * b.size < q[1] - line(a, True)[3] < .5 * b.size
+                 and _over(p := line(a, True), q) > .5 * min(p[2] - p[0], q[2] - q[0])]
+        if not above:
+            continue
+        a = max(above, key=lambda a: a.bbox[3])
+        foot, same = line(a, True), _same_label(a.text, b.text)
+        if same == 1 and any(level(line(c, False), q, b.size) and not c.text[0].islower()
+                             and any(level(line(d, True), foot, b.size) and _over(line(d, True), line(c, False)) > 0 for d in left if d is not a) for c in left):
+            continue
+        if same:
+            a.text, a.cell = _clean(f"{a.text}\n{b.text}"), a.cell + b.cell
+            a.bbox = [min(a.bbox[0], b.bbox[0]), a.bbox[1], max(a.bbox[2], b.bbox[2]), b.bbox[3]]
+            gone.add(id(b))
+    return [b for b in blocks if id(b) not in gone]
+
+
+def _as_printed(page, blocks: list[Block]) -> None:
+    """譯文要蓋得乾淨、又不多蓋：格子記下底色（字只佔一小部分，整格的中位數就是底色）；段落碰到表格的線就讓開。"""
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csRGB, annots=False)
+    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.stride)[:, :pix.w * 3].reshape(pix.h, pix.w, 3)
+    w, h = page.rect.width * 2, page.rect.height * 2
+    for b in blocks:
+        x0, y0, x1, y1 = b.bbox
+        cols = slice(max(0, int(x0 * w)), int(x1 * w) + 1)
+        if b.cell:
+            r = img[max(0, int(y0 * h)):int(y1 * h) + 1, cols]
+            c = np.median(r, axis=(0, 1)).astype(int) if r.size else np.array([255] * 3)
+            b.bg = "" if c.min() > 245 else "#{:02x}{:02x}{:02x}".format(*c)
+            continue
+        foot = int((y1 - .1 * b.size * 2 / h) * h)
+        for y in range(foot, min(pix.h, int(y1 * h) + 5)):  # 譯文的底色會多 2px 的邊（.trb 的 box-shadow）
+            light = np.flatnonzero(img[y, cols].min(axis=1) > 200)
+            if np.diff(light, prepend=-1, append=img[y, cols].shape[0]).max() > 60:  # 連續 30pt 都是深色：是線，不是字
+                b.bbox[3] = max(y0, (y - 4) / h)
+                break
 
 
 def _hidden_spans(page, blocks: list[dict]) -> list[dict]:
@@ -121,7 +274,7 @@ def _visible(page, pno: int = 0, hidden: list[dict] | None = None) -> list[dict]
     return raw
 
 
-def _page_blocks(page, pno: int, hidden: list[dict] | None = None) -> list[Block]:
+def _page_blocks(page, pno: int, hidden: list[dict] | None = None, cells: bool = False) -> list[Block]:
     w, h = page.rect.width, page.rect.height
     out: list[Block] = []
     # 不排序：PDF 原本的順序就是一欄讀完再讀下一欄；sort=True 由上往下排，雙欄會左右交錯
@@ -133,14 +286,23 @@ def _page_blocks(page, pno: int, hidden: list[dict] | None = None) -> list[Block
         lines = [ln for ln in b["lines"] if abs(ln.get("dir", (1, 0))[1]) < 0.1]
         if not lines:
             continue
-        spans = [s for line in lines for s in line["spans"]]
-        text = _block_text(lines)
-        if not text:
-            continue
-        avg = sum(s["size"] * len(s["text"]) for s in spans) / max(1, sum(len(s["text"]) for s in spans))
-        x0 = min(ln["bbox"][0] for ln in lines); y0 = min(ln["bbox"][1] for ln in lines)
-        x1 = max(ln["bbox"][2] for ln in lines); y1 = max(ln["bbox"][3] for ln in lines)
-        out.append(Block(pno, text, [x0 / w, y0 / h, x1 / w, y1 / h], round(avg, 1)))
+        for part, cell in _cells(lines) if cells else [(lines, False)]:
+            spans = [s for line in part for s in line["spans"]]
+            text = _joined(part) if cells else _block_text(part)
+            if not text:
+                continue
+            avg = sum(s["size"] * len(s["text"]) for s in spans) / max(1, sum(len(s["text"]) for s in spans))
+            x0 = min(ln["bbox"][0] for ln in part); y0 = min(ln["bbox"][1] for ln in part)
+            x1 = max(ln["bbox"][2] for ln in part); y1 = max(ln["bbox"][3] for ln in part)
+            b = Block(pno, text, [x0 / w, y0 / h, x1 / w, y1 / h], round(avg, 1), len(part) if cell else 0)
+            if cell:  # 只圍住字：字型給的高度常蓋到上下兩列，有的又蓋不滿
+                top, foot = (max(ln["spans"], key=lambda s: s["size"]) for ln in (part[0], part[-1]))
+                b.bbox[1], b.bbox[3] = (top["origin"][1] - _UP * avg) / h, (foot["origin"][1] + _DOWN * avg) / h
+                b.fg = f"#{top['color']:06x}" if top["color"] else ""
+            out.append(b)
+    if cells:
+        out = _rejoin(out, w, h)
+        _as_printed(page, out)
     return _labels_by_position(out)
 
 
@@ -159,10 +321,10 @@ def _labels_by_position(blocks: list[Block]) -> list[Block]:
 
 
 def page_blocks(path: str, page_no: int) -> list[Block]:
-    """單頁的文字區塊（含座標），給「對照翻譯」逐段疊在原文位置上。"""
+    """單頁的文字區塊（含座標），給「對照翻譯」逐段疊在原文位置上。表格和圖拆成一格一格，譯文才放得回原位。"""
     doc = pymupdf.open(path)
     try:
-        return _page_blocks(doc[page_no], page_no)
+        return _page_blocks(doc[page_no], page_no, cells=True)
     finally:
         doc.close()
 

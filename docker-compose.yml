@@ -1,9 +1,10 @@
 # 模型、登入、開放註冊等設定都寫在 .env（從 .env.example 複製），沒有這個檔也能啟動。需要 Docker Compose 2.24 以上
+# 會下載這一版現成的映像；下載不到就用這裡的程式建一個。自己改過程式：docker compose up -d --build
 services:
   # Linux 上第一次啟動時，./data 由 Docker 建立、屬於 root，容器裡的使用者（uid 10001）寫不進去：先交給它再啟動。
   # 有些檔案系統不能改擁有者，失敗就略過，真的寫不進去時 lantern 會說明怎麼處理
   prepare:
-    image: lantern:local
+    image: ghcr.io/frog8174/lantern:0.6.2
     build: .
     user: "0"
     network_mode: none
@@ -13,7 +14,7 @@ services:
     command: ["sh", "-c", "chown -R 10001:10001 /data /backup || true"]
 
   lantern:
-    image: lantern:local
+    image: ghcr.io/frog8174/lantern:0.6.2
     build: .
     depends_on:
       prepare: { condition: service_completed_successfully }

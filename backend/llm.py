@@ -585,19 +585,11 @@ async def complete(messages: list, **kw) -> str:
 
 
 async def complete_json(messages: list, **kw):
-    """要求模型輸出 JSON。小模型常會多包一層 ```json，這裡容錯處理。"""
+    """要求模型輸出一個 JSON 物件。小模型常多包一層 ```json，或在後面多寫一句：只讀第一個 { 開始的那一份。"""
     if config.LLM_MOCK:
         return _mock_json(messages)
     text = await complete(messages, temperature=0.1, **kw)
-    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
-    if m:
-        text = m.group(1)
-    start = min([i for i in (text.find("{"), text.find("[")) if i != -1], default=0)
-    try:
-        return json.loads(text[start:])
-    except json.JSONDecodeError:
-        end = max(text.rfind("}"), text.rfind("]"))
-        return json.loads(text[start: end + 1])
+    return json.JSONDecoder().raw_decode(text, max(text.find("{"), 0))[0]
 
 
 async def ocr_image(image_data_url: str) -> str:
