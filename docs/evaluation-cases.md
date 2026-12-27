@@ -198,3 +198,12 @@ PDF 常把表格的一列、流程圖同一排的方塊存成同一塊字。整�
 | 韓文 | 이 방법을 그 기반**として** 사용할 수 있을 것이다 | 이 방법을 그 **기반으로** 사용할 수 있을 것이다 |
 
 原始檔：`eval/results/reader.json`、`eval/results/raw/langs/mixed.json`。
+
+## 13. 點頁碼，要自己找是哪一句
+《Leaf only SAM》，回答寫「面對新資料集只需調整超參數」，點 p.5：
+- **以前**：整段一起亮，從「The small reduction in effectiveness of the model…」到「…could be used as a basis to do this.」，共 4 句。
+- **現在**：只有這句最亮：「When confronted with a novel data set it would be possible to adjust a few hyper parameters to produce good results without the requirement of a manually annotated dataset.」
+
+挑錯的 7 個裡，有 6 個亮的是在講同一件事的另一句，例如問後處理有沒有效，亮到 Table 1 而不是消融實驗的那一列。分數低的 20 個照舊亮整段。
+
+原始檔：`eval/results/locate.json`（每一題的論文、頁、標準答案是第幾句、亮對沒有）。

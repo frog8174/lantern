@@ -8,7 +8,9 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from . import db, llm, retrieval
+import httpx
+
+from . import db, llm, retrieval, sentalign
 
 WHOLE_MARK = "@full"  # messages.ctx 的標記：這題附的是整篇論文（不存全文，組訊息時再展開）
 WHOLE = 30_000    # 論文不超過這個 token 數，問整篇的問題就送整篇
@@ -190,23 +192,42 @@ def check(paper: dict, answer: str) -> list[dict]:
     return out
 
 
-async def locate(paper: dict, page: int, claim: str) -> list[list[float]]:
-    """點引用時要亮出的地方：那一頁裡和這句話最像的段落（座標 0–1）。論文是英文、回答是中文也比得出來。"""
+SURE = .2  # 一句的分數（排序模型 0–1，數字全對再加 2）低於這個就只亮整段。換排序模型要重量：eval/locate_eval.py
+
+
+def _lines(text: str) -> list[str]:
+    """一段裡可以當依據的句子，表格一列算一句。標題、編號不算：挑錯的有一半是挑到它們。"""
+    text = re.sub(r"\n(?=[a-z])", " ", text)  # 換欄時斷在半句的接回來
+    out = [part[a:b] for part in text.split("\n") for a, b in sentalign.split_tr(part, [])]
+    return [s for s in out if len(s) >= 25 or " | " in s or len(s) > 8 and s[-1] in ".。!?！？"]
+
+
+async def locate(paper: dict, page: int, claim: str) -> tuple[list[list[float]], str]:
+    """點引用時要亮出的地方：那一頁裡和這句話最像的段落（座標 0–1），和段落裡最像的那一句。
+    沒有哪一句特別像就給空字串，只亮整段。論文是英文、回答是中文也比得出來。"""
     chunks = [c for c in db.load_chunks(paper["id"]) if c["page"] == page]
     if not chunks:
-        return []
-    want = _claimed(claim)
-    score = [2.0 * sum(_there(n, s) for n in want) / len(want) if want else 0.0 for s in (_printed(c["text"]) for c in chunks)]
-    try:  # 重新排序看得懂整句話，比向量準（實測亮對 96% 比 86%）
-        sims = await llm.rerank(claim, [c["text"] for c in chunks])
-    except Exception:  # 連不上就用向量，再不行只靠數字
-        sims = None
+        return [], ""
+    lines = [(i, s) for i, c in enumerate(chunks) for s in _lines(c["text"])]
+    texts, want, sims = [c["text"] for c in chunks] + [s for _, s in lines], _claimed(claim), None
+    score = [2.0 * sum(_there(n, s) for n in want) / len(want) if want else 0.0 for s in map(_printed, texts)]
+    for docs in (texts, texts[:len(chunks)]):  # 段和句一起問，只連一次；有的服務一次收不了這麼多，就只問段
+        try:  # 重新排序看得懂整句話，比向量準（實測亮對 96% 比 86%）
+            sims = await llm.rerank(claim, docs)
+        except httpx.HTTPStatusError:
+            continue
+        except Exception:  # 連不上就用向量，再不行只靠數字
+            pass
+        break
     if not sims:
         sims = await retrieval.similar(paper["id"], claim, chunks)
-    if sims is not None:
-        score = [a + float(b) for a, b in zip(score, sims)]
+    for i, x in enumerate(sims if sims is not None else ()):
+        score[i] += float(x)
     best = max(range(len(chunks)), key=score.__getitem__)
-    return chunks[best]["bbox"] if score[best] > 0 else []
+    if score[best] <= 0:
+        return [], ""
+    sure, line = max(((x, s) for x, (i, s) in zip(score[len(chunks):], lines) if i == best), key=lambda t: t[0], default=(0, ""))
+    return chunks[best]["bbox"], line if sure >= SURE else ""
 
 
 def receipt(paper: dict, ctxs: list[str], answer: str) -> dict:

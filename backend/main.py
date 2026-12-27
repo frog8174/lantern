@@ -1083,8 +1083,10 @@ class ClaimIn(BaseModel):
 
 @app.post("/api/papers/{pid}/locate")
 async def locate(pid: str, body: ClaimIn, uid: Uid):
-    """回答裡某句引用對應到那一頁的哪一段（座標 0–1），點引用時亮出來。"""
-    return {"rects": await reading.locate(_paper_or_404(pid, uid), body.page, body.text)}
+    """回答裡某句引用對應到那一頁的哪一段、段裡的哪一句（座標 0–1），點引用時亮出來。沒把握是哪一句時 line 是空的。"""
+    rects, line = await reading.locate(_paper_or_404(pid, uid), body.page, body.text)
+    hits = await asyncio.to_thread(pdf_parse.find_text_rects, _pdf_path(pid), body.page, line) if line else []
+    return {"rects": rects, "line": [r for r in hits if any(_in_block([r], b) for b in rects)]}
 
 
 @app.delete("/api/papers/{pid}/chat")

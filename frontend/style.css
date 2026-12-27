@@ -339,8 +339,11 @@ main.nopanel, main.floatpanel { grid-template-columns: var(--libw) minmax(0, 1fr
 .page .hl.novelty { background: var(--novelty-bg); } .page .hl.method { background: var(--method-bg); }
 .page .hl.result { background: var(--result-bg); }
 .page .hl.flash { outline: 2px solid #A06E14; }
-/* 點引用後亮出根據的段落 */
+/* 點引用後亮出根據的那一句（.line），整段留淡底（.faint）；不確定是哪一句就亮整段。.aim 看不見，只用來捲動 */
 .page > .found { position: absolute; margin: -4px; padding: 4px; box-sizing: content-box; background: rgba(232, 184, 92, .32); box-shadow: inset 3px 0 #A06E14; border-radius: 2px; pointer-events: none; animation: found 6s var(--ease) forwards; }
+.page > .found.faint { background: rgba(232, 184, 92, .13); box-shadow: inset 3px 0 rgba(160, 110, 20, .45); }
+.page > .found.line { margin: 0 -1px; padding: 0 1px; background: rgba(232, 170, 60, .5); box-shadow: none; mix-blend-mode: multiply; }
+.page > .found.aim { visibility: hidden; }
 @keyframes found { 0% { opacity: 0; } 6%, 75% { opacity: 1; } 100% { opacity: 0; } }
 .page .hl.comment { border-bottom: 1.5px dotted #8A857B; mix-blend-mode: normal; }
 .page .hl.explain { border-bottom: 1px dashed rgba(35, 33, 30, .4); mix-blend-mode: normal; }

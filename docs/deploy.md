@@ -20,8 +20,8 @@ Ingress（Traefik，TLS）
 
 改過程式、或叢集連不到外網，就自己建，`newName／newTag` 改成你推上去的那個：
 ```bash
-docker build -t REGISTRY/lantern:0.6.2 .
-docker push REGISTRY/lantern:0.6.2
+docker build -t REGISTRY/lantern:0.6.3 .
+docker push REGISTRY/lantern:0.6.3
 ```
 
 

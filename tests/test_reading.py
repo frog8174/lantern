@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 import pytest
 
-from backend import config, db, features, llm, reading, retrieval
+from backend import config, db, features, llm, pdf_parse, reading, retrieval
 
 PID = "reading-paper"
 FILL = "Filler sentence about plants and leaves in the field. "
@@ -206,22 +207,51 @@ def test_check_reads_grouped_and_ranged_citations(paper):
     assert [(x["i"], x["page"], x["nums"]) for x in reading.check(paper, say)] == [(3, 1, ["91.5"]), (4, 2, ["91.5"]), (5, 3, ["200"])]
 
 
-def test_locate_points_at_the_paragraph(paper):
-    assert asyncio.run(reading.locate(paper, 1, "訓練了 200 個 epoch")) == CHUNKS[3]["bbox"]
-    assert asyncio.run(reading.locate(paper, 1, "沒有數字也沒有向量")) == []
+EPOCHS = "We train for 200 epochs with a batch size of 32."
+
+
+def test_locate_points_at_the_sentence_in_its_paragraph(paper):
+    """沒設定排序模型：數字對得上就亮到那一句。"""
+    assert asyncio.run(reading.locate(paper, 1, "訓練了 200 個 epoch")) == (CHUNKS[3]["bbox"], EPOCHS)
+    assert asyncio.run(reading.locate(paper, 1, "沒有數字也沒有向量")) == ([], "")
 
 
 def test_locate_prefers_the_reranker_and_survives_its_outage(paper, monkeypatch):
-    """實測 117 個引用：用重新排序亮對 96%，只用向量 86%。"""
+    """實測 117 個引用：用重新排序亮對 96%，只用向量 86%。段和句一起問，只連一次。"""
+    asked = []
+
     async def rerank(query, docs):
-        return [.1, .9]
+        asked.append(len(docs))
+        return [.9 if "batch size" in d else .1 for d in docs]
 
     async def down(query, docs):
         raise ConnectionError
+
+    async def small(query, docs):
+        if len(docs) > 2:
+            raise httpx.HTTPStatusError("too many documents", request=None, response=None)
+        return [.1, .9]
     monkeypatch.setattr(llm, "rerank", rerank)
-    assert asyncio.run(reading.locate(paper, 1, "批次大小怎麼設")) == CHUNKS[3]["bbox"]
+    assert asyncio.run(reading.locate(paper, 1, "批次大小怎麼設")) == (CHUNKS[3]["bbox"], EPOCHS)
+    assert len(asked) == 1
+    monkeypatch.setattr(llm, "rerank", small)  # 一次收不了這麼多段的服務：只問段落，亮整段
+    assert asyncio.run(reading.locate(paper, 1, "批次大小怎麼設")) == (CHUNKS[3]["bbox"], "")
     monkeypatch.setattr(llm, "rerank", down)
-    assert asyncio.run(reading.locate(paper, 1, "訓練了 200 個 epoch")) == CHUNKS[3]["bbox"]
+    assert asyncio.run(reading.locate(paper, 1, "訓練了 200 個 epoch")) == (CHUNKS[3]["bbox"], EPOCHS)
+
+
+def test_locate_lights_only_the_paragraph_when_no_sentence_stands_out(paper, monkeypatch):
+    """答案綜合好幾句時，每句的分數都很低：不要硬挑一句。"""
+    async def rerank(query, docs):
+        return [.9 if d == CHUNKS[3]["text"] else .1 for d in docs]
+    monkeypatch.setattr(llm, "rerank", rerank)
+    assert asyncio.run(reading.locate(paper, 1, "整體的訓練設定")) == (CHUNKS[3]["bbox"], "")
+
+
+def test_a_heading_is_never_the_evidence():
+    """實測挑錯的一半是挑到標題。表格一列算一句，斷在半句的換欄接回來。"""
+    text = "Methodology\nWe train on leaves and\nstems of 12 plants. It works, e.g. on wheat.\nBase SAM | 74.3 | 15.1\n[7]\n結果很好，可以用。"
+    assert reading._lines(text) == ["We train on leaves and stems of 12 plants.", "It works, e.g. on wheat.", "Base SAM | 74.3 | 15.1", "結果很好，可以用。"]
 
 
 def test_chat_endpoint_says_what_it_read(papers, client):
@@ -235,6 +265,21 @@ def test_chat_endpoint_says_what_it_read(papers, client):
     assert bot["content"] == text and bot["read"]["pages"] == papers["numeric"]["num_pages"] and isinstance(bot["doubt"], list)
     assert client.post(f"/api/papers/{pid}/locate", json={"page": 0, "text": "lantern encoder"}).status_code == 200
     client.delete(f"/api/papers/{pid}/chat")
+
+
+def test_locate_endpoint_puts_the_sentence_on_the_page(papers, client, monkeypatch):
+    """句子的位置要落在亮起來的那一段裡；頁面上找不到那句（掃描檔）就只亮整段。"""
+    pid, word = papers["numeric"]["id"], "它怎麼做"
+    line = next(t for c in db.load_chunks(pid) if c["page"] == 0 for t in reading._lines(c["text"]) if len(t) > 40)
+
+    async def rerank(query, docs):
+        return [.9 if line in d else .1 for d in docs]
+    monkeypatch.setattr(llm, "rerank", rerank)
+    out = client.post(f"/api/papers/{pid}/locate", json={"page": 0, "text": word}).json()
+    assert out["line"] and all(any(b[0] - .01 <= r[0] and r[2] <= b[2] + .01 and b[1] - .01 <= r[1] and r[3] <= b[3] + .01 for b in out["rects"]) for r in out["line"])
+    monkeypatch.setattr(pdf_parse, "find_text_rects", lambda *a: [])
+    out = client.post(f"/api/papers/{pid}/locate", json={"page": 0, "text": word}).json()
+    assert out["rects"] and out["line"] == []
 
 
 def test_small_context_models_stay_within_their_window(paper, monkeypatch):

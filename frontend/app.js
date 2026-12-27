@@ -2937,7 +2937,7 @@ async function loadRelated(url) {
 $("#btnRelated").onclick = () => S.paper && loadRelated(`/api/papers/${S.paper.id}/related`);
 $("#btnRecLib").onclick = () => loadRelated("/api/recommendations");
 
-/** 點引用：除了跳頁，還亮出那句話根據的段落，幾秒後淡掉。 */
+/** 點引用：除了跳頁，還亮出根據的那一句，整段留淡底；沒把握是哪一句就亮整段。幾秒後淡掉。 */
 let sourceSeq = 0, sourceMarks = [];
 async function showSource(a) {
   const page = +a.dataset.page - 1, pid = S.paper?.id, seq = ++sourceSeq, box = a.closest("li, p, td") || a.parentElement;
@@ -2946,7 +2946,7 @@ async function showSource(a) {
   let text = r.toString().replace(/p\.\d+(–\d+)?/g, "").split(/[。！？।॥؟۔\n]|[.!?]\s+(?=[\p{Lu}\p{Lo}])/u).filter((t) => /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(t)).pop()?.trim();
   text ||= box.previousElementSibling?.innerText.replace(/\s+/g, " ").trim();  // 頁碼自己一行：說的是上面那張表
   if (!pid || !text) return;
-  const { rects } = await api(`/api/papers/${pid}/locate`, { method: "POST", body: { page, text: text.slice(-1500) } }).catch(() => ({ rects: [] }));
+  const { rects, line = [] } = await api(`/api/papers/${pid}/locate`, { method: "POST", body: { page, text: text.slice(-1500) } }).catch(() => ({ rects: [] }));
   const host = $(`.page[data-page="${page}"]`);
   if (seq !== sourceSeq || S.paper?.id !== pid || !host) return;
   for (const x of sourceMarks) x.replaceWith();  // 上一次亮的先收掉
@@ -2954,13 +2954,17 @@ async function showSource(a) {
     const s = fitScale(viewerEl.clientWidth - 16, S.paper.page_sizes[page][0] * Math.max(...rects.map((r) => r[2] - r[0])));
     if (S.scale < s) zoom(s / S.scale);
   }
-  sourceMarks = rects.map(([x0, y0, x1, y1]) => {
-    const d = document.createElement("div"); d.className = "found";
+  const put = ([x0, y0, x1, y1], cls) => {
+    const d = document.createElement("div"); d.className = `found ${cls}`;
     d.style.cssText = `left:${x0 * 100}%;top:${y0 * 100}%;width:${(x1 - x0) * 100}%;height:${(y1 - y0) * 100}%`;
     d.onanimationend = () => d.replaceWith();
     host.appendChild(d);
     return d;
-  });
+  };
+  sourceMarks = [...rects.map((r) => put(r, line.length ? "faint" : "")), ...mergeRects(line).map((r) => put(r, "line"))];
+  // 捲到那一句的高度，左右照整段對齊：手機放大後，對齊句子會切掉半段
+  const own = line.length && rects.find(([x0, y0, x1, y1]) => line[0][0] >= x0 - .01 && line[0][0] <= x1 && line[0][1] >= y0 - .01 && line[0][1] <= y1);
+  if (own) sourceMarks.unshift(put([own[0], line[0][1], own[2], line[0][3]], "aim"));
   sourceMarks[0]?.scrollIntoView({ block: "center", inline: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
 }
 
