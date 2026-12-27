@@ -14,8 +14,8 @@
 
 It runs on your own computer or server, with the AI model you choose.
 
-<p align="center"><img src="docs/assets/shot-answer-en.webp" alt="On the right, an answer with a comparison table marked p.4; on the left, Table 1 on page 4 of the paper is lit" width="100%">
-<br><sub>A real screen and a real answer (qwen4, 4.8 seconds). Click “p.4” and Table 1 lights up. The sample papers are credited <a href="#license">at the end</a>.</sub></p>
+<p align="center"><img src="docs/assets/shot-answer-en.webp" alt="On the right, an answer giving the accuracy gap, marked p.4; on the left, the Leaf Only SAM row of Table 1 on page 4 is lit" width="100%">
+<br><sub>A real screen and a real answer (qwen4). Click “p.4” and that row of Table 1 lights up. The sample papers are credited <a href="#license">at the end</a>.</sub></p>
 
 <p align="center"><img src="docs/assets/shot-languages.webp" alt="The same page of a paper in Japanese, Korean, Spanish and Arabic, with two tables and a chart in place" width="100%">
 <br><sub>One page, four of the 23 languages. Tables and figures stay where they are; Arabic, Persian and Hebrew run right to left.</sub></p>
@@ -44,7 +44,7 @@ Not blindly, which is why they come with page numbers. Measured on 10 papers:
 |---|---|
 | Are the answers right? | 1.94 out of 2 on average, 100 questions |
 | Does it make things up when the paper does not say? | 1.93 out of 2 on 20 such questions; mostly it says so |
-| Does a page number light up the right passage? | 96% of 117 citations |
+| Does a page number light up the right place? | Right paragraph in 96% of 237 citations. In 92% the sentence lights up too, and 97% of those are right |
 | Is it as good in other languages? | 44 questions in each of 7 languages, all within noise of Chinese |
 | How long do you wait? | Half of the answers are done within 8.3 seconds, four at a time |
 | Can hidden text in a paper trick the AI? | Fake system messages: 7 of 8 before, 0 of 16 now |
